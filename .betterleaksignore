@@ -1,0 +1,4 @@
+# SHA-256 of a truncated example token ("eyJ0...") shown as HA_TOKEN in
+# docs/getting-started/configuration.md in early commits. It is a placeholder,
+# not a credential; the real token never appeared in git history.
+120b81919f3bab87959a6112d6122956aeee2d4c058a1fe1d02b7c4111018337
