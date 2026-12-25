@@ -7,6 +7,7 @@ from zigporter.commands.inspect import (
     _collect_lovelace_entities,
     _scan_dashboard,
     build_deps,
+    describe_dependents,
     show_report,
 )
 from zigporter.ha_client import YAML_MODE
@@ -1128,3 +1129,45 @@ def test_build_deps_non_zha_device_uses_registry_fields():
     assert deps.manufacturer == "Sonoff"
     assert deps.model == "S31"
     assert deps.ieee is None
+
+
+def _empty_deps(**overrides):
+    base = {
+        "ieee": None,
+        "name": "Old Bulb",
+        "manufacturer": None,
+        "model": None,
+        "area_name": None,
+        "entities": ["light.old_bulb"],
+        "automations": [],
+        "scripts": [],
+        "scenes": [],
+        "dashboard_refs": [],
+    }
+    base.update(overrides)
+    return DeviceDeps(**base)
+
+
+def test_describe_dependents_empty():
+    assert describe_dependents(_empty_deps()) == []
+
+
+def test_describe_dependents_lists_every_kind():
+    deps = _empty_deps(
+        automations=[{"alias": "Morning routine"}, {"id": "abc123"}],
+        scripts=[{"alias": "Goodnight"}],
+        scenes=[{"name": "Evening"}],
+        dashboard_refs=[
+            DashboardRef("Home", "Living room", "entities", "Lights", ["light.old_bulb"]),
+            DashboardRef("Home", "Hall", "button", None, ["light.old_bulb"]),
+        ],
+    )
+
+    assert describe_dependents(deps) == [
+        "Automation: Morning routine",
+        "Automation: abc123",
+        "Script: Goodnight",
+        "Scene: Evening",
+        'Dashboard: Home › Living room › entities "Lights"',
+        "Dashboard: Home › Hall › button",
+    ]

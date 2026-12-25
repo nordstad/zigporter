@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `stale` shows the automations, scripts, scenes and dashboard cards that reference a device before removing it, and the confirmation names how many references will break (#226)
+
 ## [1.5.0] - 2026-12-25
 
 ### Changed

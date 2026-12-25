@@ -7,6 +7,7 @@ from typing import Any
 import questionary
 from rich.console import Console
 
+from zigporter.commands.inspect import build_deps, describe_dependents, fetch_all_data
 from zigporter.config import default_stale_path
 from zigporter.ha_client import HAClient
 from zigporter.stale_state import (
@@ -262,6 +263,32 @@ def _build_picker_choices(offline: list[dict[str, Any]], state: StaleState) -> l
 # ---------------------------------------------------------------------------
 
 
+async def _fetch_dependents(ha_url: str, token: str, verify_ssl: bool, device_id: str) -> list[str]:
+    all_data = await fetch_all_data(HAClient(ha_url, token, verify_ssl))
+    deps = build_deps(device_id, all_data)
+    return describe_dependents(deps) if deps else []
+
+
+def _show_dependents(device: dict[str, Any], ha_url: str, token: str, verify_ssl: bool) -> int:
+    """Print what still references the device and return how many references were found."""
+    try:
+        lines = asyncio.run(_fetch_dependents(ha_url, token, verify_ssl, device["device_id"]))
+    except (RuntimeError, OSError) as exc:
+        console.print(f"[yellow]Could not check references:[/yellow] {exc}")
+        return 0
+
+    if not lines:
+        console.print(
+            "[dim]No automations, scripts, scenes or dashboards reference this device.[/dim]"
+        )
+    else:
+        console.print(f"\n[bold yellow]{len(lines)} reference(s) will break:[/bold yellow]")
+        for line in lines:
+            console.print(f"  [cyan]□[/cyan]  {line}")
+    console.print("[dim]YAML-mode dashboards and YAML-defined automations are not scanned.[/dim]")
+    return len(lines)
+
+
 def _handle_remove(
     device: dict[str, Any],
     state: StaleState,
@@ -272,8 +299,10 @@ def _handle_remove(
     verify_ssl: bool,
 ) -> None:
     """Prompt and execute device removal, updating removed_ids on success."""
+    n_refs = _show_dependents(device, ha_url, token, verify_ssl)
+    broken = f" {n_refs} reference(s) will break." if n_refs else ""
     confirmed = questionary.confirm(
-        f'Remove "{device["name"]}" from Home Assistant? This cannot be undone.',
+        f'Remove "{device["name"]}" from Home Assistant?{broken} This cannot be undone.',
         default=False,
         style=_STYLE,
     ).ask()
@@ -484,6 +513,7 @@ def stale_command(
         # Fully headless: execute the action without prompts
         removed_ids = set()
         if action == "remove":
+            _show_dependents(matched, ha_url, token, verify_ssl)
             console.print(f"Removing [bold]{matched['name']}[/bold]...", end=" ")
             try:
                 success = asyncio.run(_do_remove_device(ha_url, token, verify_ssl, matched))
