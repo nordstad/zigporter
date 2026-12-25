@@ -81,6 +81,8 @@ See [Configuration](https://nordstad.github.io/zigporter/getting-started/configu
 
 ## Migrate ZHA → Zigbee2MQTT
 
+> **Legacy flow:** both migration directions re-pair every device. Zigporter 2.0 is planned to keep your Zigbee network instead ([#227](https://github.com/nordstad/zigporter/issues/227)).
+
 ---
 > [!WARNING]
 > **Back up first** — The migration wizard removes devices from ZHA and makes changes to
@@ -236,6 +238,8 @@ whether HA and Z2M names are kept in sync.
 
 ## Visualise the Zigbee Mesh
 
+> **Deprecated:** `network-map` now lives in the [Zigporter Home Assistant integration](https://github.com/nordstad/zigporter-ha) and will be removed from the CLI in zigporter 2.0.
+
 Generate a radial SVG map of your network with LQI-coloured edges and per-device
 path-quality badges.  Works with **Zigbee2MQTT** and **ZHA** — zigporter auto-detects
 which backend is available, or you can select one explicitly:
@@ -287,6 +291,7 @@ Open the `.svg` in any browser — hover over truncated device names to see the 
 | | Version |
 |---|---|
 | Home Assistant OS | 2026.2.3 |
+| Home Assistant Core | 2026.12.3 (list, inspect, rename dry run; full migration not re-tested) |
 | HA Supervisor | 2026.02.2 |
 | HA install type | HA OS |
 | Zigbee2MQTT | 2.8.0-1 |

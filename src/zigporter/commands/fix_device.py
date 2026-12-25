@@ -1,7 +1,6 @@
 """fix-device command — clean up stale ZHA device entries left after migration to Z2M."""
 
 import asyncio
-import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -9,6 +8,7 @@ import questionary
 from rich.console import Console
 from rich.table import Table
 
+from zigporter.entity_matching import match_stale_entities
 from zigporter.ha_client import HAClient
 from zigporter.ui import QUESTIONARY_STYLE
 from zigporter.utils import (
@@ -21,8 +21,6 @@ from zigporter.utils import (
 console = Console()
 
 _STYLE = QUESTIONARY_STYLE
-
-_NUMERIC_SUFFIX_PAT = re.compile(r"^(.+)_\d+$")
 
 
 # ---------------------------------------------------------------------------
@@ -106,18 +104,10 @@ def find_stale_pairs(
         stale_entities = entity_by_device.get(zha_did, [])
         z2m_entities = entity_by_device.get(z2m_did, [])
 
-        # Build map of base_id → stale entity for suffix-conflict detection
-        stale_by_id = {e["entity_id"]: e for e in stale_entities}
-
-        suffix_renames: list[tuple[str, str]] = []
-        for z2m_e in z2m_entities:
-            eid = z2m_e["entity_id"]
-            m = _NUMERIC_SUFFIX_PAT.match(eid)
-            if not m:
-                continue
-            base_id = m.group(1)
-            if base_id in stale_by_id:
-                suffix_renames.append((eid, base_id))
+        suffix_renames = match_stale_entities(
+            [e["entity_id"] for e in z2m_entities],
+            [e["entity_id"] for e in stale_entities],
+        )
 
         pairs.append(
             StalePair(

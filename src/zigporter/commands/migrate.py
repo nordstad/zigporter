@@ -20,6 +20,7 @@ from zigporter.commands.rename_device import (
     resolve_odd_entities,
     slugify,
 )
+from zigporter.entity_matching import match_stale_entities
 from zigporter.ha_client import HAClient
 from zigporter.migration_state import (
     DeviceStatus,
@@ -519,7 +520,6 @@ async def _step_assign_area(device: ZHADevice, ha_client: HAClient) -> None:
 
 
 _IEEE_PATTERN = re.compile(r"0x[0-9a-fA-F]{16}")
-_NUMERIC_SUFFIX_PAT = re.compile(r"^(.+)_\d+$")
 
 
 async def _wait_for_z2m_device_in_ha(
@@ -602,21 +602,18 @@ async def step_reconcile_entity_ids(device: ZHADevice, ha_client: HAClient) -> N
         else:
             renames.append((current_id, target_id))
 
-    # --- Second pass: numeric-suffix conflicts ---
-    # These arise when Z2M already has a friendly name but stale ZHA registry entries still
-    # occupy the original entity IDs, so HA appends _2/_3/etc. to the new Z2M entities.
-    suffix_resolvable: list[tuple[str, str]] = []  # (z2m_id_with_suffix, base_id)
-    for entry in z2m_entities:
-        current_id = entry["entity_id"]
-        if _is_ieee_entity(current_id):
-            continue
-        m = _NUMERIC_SUFFIX_PAT.match(current_id)
-        if not m:
-            continue
-        base_id = m.group(1)
-        stale = registry_by_id.get(base_id)
-        if stale and stale.get("device_id") != z2m_device_id:
-            suffix_resolvable.append((current_id, base_id))
+    # --- Second pass: stale ZHA entities that kept the original IDs ---
+    # Either HA appended _2/_3 to the new Z2M entities, or (with area-prefixed entity IDs) the
+    # new IDs differ from the old ones without colliding.
+    other_device_ids = {
+        e["entity_id"] for e in full_registry if e.get("device_id") != z2m_device_id
+    }
+    stale_ids = other_device_ids & {e.entity_id for e in device.entities}
+    suffix_resolvable = match_stale_entities(
+        [e["entity_id"] for e in z2m_entities if not _is_ieee_entity(e["entity_id"])],
+        stale_ids,
+        occupied_ids=other_device_ids,
+    )
 
     if not renames and not conflicts and not suffix_resolvable:
         console.print("[green]✓ Entity IDs already use friendly names[/green]")
@@ -673,8 +670,8 @@ async def step_reconcile_entity_ids(device: ZHADevice, ha_client: HAClient) -> N
     # --- Resolve numeric-suffix conflicts ---
     if suffix_resolvable:
         console.print(
-            "\n  [yellow]Z2M entities have a numeric suffix because stale ZHA entities still "
-            "occupy the original IDs.[/yellow]\n"
+            "\n  [yellow]Z2M entities have different IDs because stale ZHA entities still "
+            "hold the original ones.[/yellow]\n"
             "  Deleting the stale entries restores original entity IDs and fixes your dashboards:\n"
         )
         for z2m_id, base_id in suffix_resolvable:

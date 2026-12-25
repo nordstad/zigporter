@@ -1237,3 +1237,56 @@ async def test_step_pair_ws_error_falls_through_to_timeout(pair_device, mock_z2m
     assert result is None
     # Timeout prompt was shown (select was called)
     mock_select.assert_called_once()
+
+
+async def test_step_reconcile_resolves_area_prefixed_ids(mock_ha_client):
+    """HA's area-prefixed entity IDs don't collide, so no _2 suffix appears — still restore."""
+    mock_ha_client.get_entity_registry = AsyncMock(
+        return_value=[
+            {
+                "entity_id": "sensor.kontor_kontor_temp_sensor_temperature",
+                "device_id": "z2m-device-id",
+                "disabled_by": None,
+            },
+            {
+                "entity_id": "sensor.kontor_temp_sensor_temperature",
+                "device_id": "stale-zha-device-id",
+                "disabled_by": None,
+            },
+        ]
+    )
+
+    with patch("questionary.confirm") as mock_confirm:
+        mock_confirm.return_value.unsafe_ask_async = AsyncMock(return_value=True)
+        await step_reconcile_entity_ids(_KONTOR_DEVICE, mock_ha_client)
+
+    mock_ha_client.delete_entity.assert_called_once_with("sensor.kontor_temp_sensor_temperature")
+    mock_ha_client.rename_entity_id.assert_called_once_with(
+        "sensor.kontor_kontor_temp_sensor_temperature",
+        "sensor.kontor_temp_sensor_temperature",
+    )
+
+
+async def test_step_reconcile_ignores_unrelated_entities_on_other_devices(mock_ha_client):
+    """A similar-looking entity on another ZHA device that is not in the export is left alone."""
+    mock_ha_client.get_entity_registry = AsyncMock(
+        return_value=[
+            {
+                "entity_id": "sensor.kontor_kontor_temp_sensor_temperature",
+                "device_id": "z2m-device-id",
+                "disabled_by": None,
+            },
+            {
+                "entity_id": "sensor.temp_sensor_temperature",
+                "device_id": "some-other-device",
+                "disabled_by": None,
+            },
+        ]
+    )
+
+    with patch("questionary.confirm") as mock_confirm:
+        await step_reconcile_entity_ids(_KONTOR_DEVICE, mock_ha_client)
+        mock_confirm.assert_not_called()
+
+    mock_ha_client.delete_entity.assert_not_called()
+    mock_ha_client.rename_entity_id.assert_not_called()

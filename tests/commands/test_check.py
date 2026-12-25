@@ -107,6 +107,23 @@ async def test_check_zha_active_failure():
     assert result.status == CheckStatus.FAILED
 
 
+async def test_check_zha_active_not_set_up_is_non_blocking_warning():
+    """After a full migration to Z2M, HA answers unknown_command for zha/devices."""
+    mock_ha_client = MagicMock()
+    mock_ha_client.get_zha_devices = AsyncMock(
+        side_effect=RuntimeError(
+            "WebSocket command failed: {'success': False, "
+            "'error': {'code': 'unknown_command', 'message': 'Unknown command.'}}"
+        )
+    )
+
+    with patch("zigporter.commands.check.HAClient", return_value=mock_ha_client):
+        result = await _check_zha_active("https://ha.test", "token", True)
+
+    assert result.status == CheckStatus.WARNING
+    assert result.blocking is False
+
+
 async def test_check_z2m_running_skipped_when_no_url():
     result = await _check_z2m_running("https://ha.test", "token", "", True)
     assert result.status == CheckStatus.SKIPPED

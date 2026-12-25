@@ -34,6 +34,7 @@ app = typer.Typer(
     context_settings={"help_option_names": ["-h", "--help"]},
 )
 console = Console()
+err_console = Console(stderr=True)
 _STYLE = QUESTIONARY_STYLE
 
 
@@ -370,6 +371,11 @@ def _resolve_or_fetch_z2m_export(
     return default
 
 
+def _deprecation_notice(message: str) -> None:
+    """Print a deprecation notice to stderr so piped or machine-readable output is unaffected."""
+    err_console.print(f"[yellow]Deprecated:[/yellow] {message}")
+
+
 @app.command()
 def migrate(
     zha_export: Path = typer.Argument(
@@ -400,7 +406,7 @@ def migrate(
         help="Migration direction: 'zha-to-z2m' (default) or 'z2m-to-zha'.",
     ),
 ) -> None:
-    """Interactive wizard to migrate devices between ZHA and Zigbee2MQTT.
+    """Interactive wizard to migrate devices between ZHA and Zigbee2MQTT (legacy re-pair flow).
 
     By default migrates ZHA → Z2M. Use --direction z2m-to-zha for the reverse.
     Tracks progress in a state file so you can safely stop and resume across sessions.
@@ -413,6 +419,11 @@ def migrate(
             "  Valid options: 'zha-to-z2m' or 'z2m-to-zha'"
         )
         raise typer.Exit(code=1)
+
+    _deprecation_notice(
+        "migrate re-pairs every device and is a legacy flow. Zigporter 2.0 is planned to keep "
+        "your Zigbee network instead (https://github.com/nordstad/zigporter/issues/227)."
+    )
 
     if os.environ.get("ZIGPORTER_DEMO"):
         from zigporter.demo import demo_migrate_status
@@ -482,9 +493,9 @@ def inspect(
         False, "--debug", help="Print Lovelace fetch diagnostics before the report."
     ),
     backend: str = typer.Option(
-        "zha",
+        "all",
         "--backend",
-        help="Device source to search: zha, z2m (Zigbee2MQTT), or all (every HA device).",
+        help="Device source to search: all (every HA device), zha, or z2m (Zigbee2MQTT).",
     ),
     json_output: bool = typer.Option(False, "--json", help="Output result as JSON."),
 ) -> None:
@@ -492,7 +503,7 @@ def inspect(
 
     Connects live to Home Assistant, lets you pick a device, and prints a full
     dependency report.  Pass a device argument to skip the interactive picker.
-    Use --backend z2m or --backend all to inspect non-ZHA devices.
+    Use --backend zha or --backend z2m to limit the search to one integration.
     """
     ha_url, token, verify_ssl = _get_config()
     inspect_command(
@@ -670,7 +681,7 @@ def network_map(
         help="Zigbee backend: auto (detect), z2m (Zigbee2MQTT), or zha (ZHA).",
     ),
 ) -> None:
-    """Show Zigbee mesh topology with signal strength (LQI) for each device.
+    """[Deprecated] Show Zigbee mesh topology with signal strength (LQI) for each device.
 
     Supports both Zigbee2MQTT and ZHA backends. Use --backend to select one
     explicitly, or let auto-detection pick — if both are available you will be
@@ -678,6 +689,10 @@ def network_map(
     --format=table for a flat list sorted by LQI ascending (weakest links
     first). Use --output to save a radial SVG diagram with LQI-encoded edges.
     """
+    _deprecation_notice(
+        "network-map moved to the Zigporter Home Assistant integration and will be removed "
+        "in zigporter 2.0 (https://github.com/nordstad/zigporter-ha)."
+    )
     from zigporter.commands.network_map import network_map_command as _nm
 
     # Load Z2M config first: its presence determines whether HA credentials are

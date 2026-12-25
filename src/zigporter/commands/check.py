@@ -91,6 +91,13 @@ async def _check_zha_active(ha_url: str, token: str, verify_ssl: bool) -> CheckR
             message=f"{count} device(s) found",
         )
     except (httpx.HTTPError, OSError, RuntimeError) as exc:
+        if "unknown_command" in str(exc):
+            return CheckResult(
+                name="ZHA active",
+                status=CheckStatus.WARNING,
+                message="ZHA is not set up in Home Assistant — needed only to migrate to ZHA",
+                blocking=False,
+            )
         return CheckResult(
             name="ZHA active",
             status=CheckStatus.FAILED,
