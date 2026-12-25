@@ -334,6 +334,46 @@ def test_network_map_command_via_cli(mocker):
     mock_nm.assert_called_once()
 
 
+def test_network_map_prints_deprecation_notice_to_stderr(mocker):
+    mocker.patch("zigporter.main._get_config", return_value=("https://ha.test", "tok", True))
+    mocker.patch("zigporter.main._get_z2m_config", return_value=("", "zigbee2mqtt"))
+    mocker.patch("zigporter.commands.network_map.network_map_command")
+    err = mocker.patch("zigporter.main.err_console")
+
+    result = runner.invoke(app, ["network-map"])
+
+    assert result.exit_code == 0
+    notice = err.print.call_args.args[0]
+    assert "Deprecated" in notice
+    assert "zigporter-ha" in notice
+
+
+def test_migrate_prints_legacy_notice_to_stderr(mocker, tmp_path):
+    mocker.patch("zigporter.main._get_config", return_value=("https://ha.test", "tok", True))
+    mocker.patch("zigporter.main._get_z2m_config", return_value=("https://z2m.test", "zigbee2mqtt"))
+    mocker.patch("zigporter.main._resolve_or_fetch_export", return_value=tmp_path / "e.json")
+    mocker.patch("zigporter.main.default_state_path", return_value=tmp_path / "s.json")
+    mocker.patch("zigporter.main._confirm_backup_once")
+    mocker.patch("zigporter.main.migrate_command")
+    err = mocker.patch("zigporter.main.err_console")
+
+    result = runner.invoke(app, ["migrate", "--skip-checks"])
+
+    assert result.exit_code == 0
+    notice = err.print.call_args.args[0]
+    assert "Deprecated" in notice
+    assert "legacy" in notice
+
+
+def test_migrate_invalid_direction_prints_no_deprecation_notice(mocker):
+    err = mocker.patch("zigporter.main.err_console")
+
+    result = runner.invoke(app, ["migrate", "--direction", "sideways"])
+
+    assert result.exit_code == 1
+    err.print.assert_not_called()
+
+
 def test_ensure_config_with_existing_env_skips_setup(tmp_path, mocker):
     env = tmp_path / ".env"
     env.write_text("HA_URL=https://ha.test\n")
