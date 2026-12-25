@@ -34,6 +34,20 @@ All async methods on `HAClient` that are called from commands need a correspondi
 in the relevant test fixtures — see `tests/commands/test_migrate.py` (`mock_ha_client`) and
 `tests/commands/test_rename.py` (`mock_device_exec_client`).
 
+## Secret Scanning
+
+CI scans the full git history with [Betterleaks](https://github.com/betterleaks/betterleaks) and
+fails if it finds a credential. Never commit a real Home Assistant token, and use obviously fake
+values (for example `YOUR_LONG_LIVED_TOKEN`) in docs and tests. To run the same check locally:
+
+```bash
+uvx --from betterleaks-cli==2.0.3 betterleaks git . --ignore-file .betterleaksignore --redact
+```
+
+If it flags a harmless placeholder, add the finding's `match.fingerprint` (from `-o report.json`)
+to `.betterleaksignore` with a comment explaining why. If a real secret was committed, revoke it
+first; removing it from history does not make it safe.
+
 ## Submitting a Pull Request
 
 1. Fork the repo and create a branch from `main`
