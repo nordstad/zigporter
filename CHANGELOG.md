@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- migrate (both directions) and `fix-device` now also restore original entity IDs when HA's area-prefixed naming means the new IDs differ without a `_2`/`_3` suffix (#225)
+
 
 ## [1.4.2] - 2026-05-31
 

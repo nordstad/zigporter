@@ -452,3 +452,33 @@ def test_mark_migrated_reverse():
     assert dev.status == DeviceStatus.MIGRATED
     assert dev.zha_device_name == "Kitchen Plug ZHA"
     assert dev.migrated_at is not None
+
+
+async def test_step_reconcile_resolves_area_prefixed_ids(sample_z2m_device, mock_ha_client):
+    """HA's area-prefixed entity IDs don't collide, so no _2 suffix appears — still restore."""
+    mock_ha_client.get_entity_registry = AsyncMock(
+        return_value=[
+            {
+                "entity_id": "switch.kitchen_plug",
+                "device_id": "old-mqtt-device",
+                "disabled_by": None,
+            },
+            {
+                "entity_id": "switch.kitchen_kitchen_plug",
+                "device_id": "zha-device-id",
+                "disabled_by": None,
+            },
+        ]
+    )
+
+    with (
+        patch("asyncio.sleep", new_callable=AsyncMock),
+        patch("questionary.confirm") as mock_confirm,
+    ):
+        mock_confirm.return_value.unsafe_ask_async = AsyncMock(return_value=True)
+        await step_reconcile_entity_ids(sample_z2m_device, mock_ha_client)
+
+    mock_ha_client.delete_entity.assert_called_once_with("switch.kitchen_plug")
+    mock_ha_client.rename_entity_id.assert_called_once_with(
+        "switch.kitchen_kitchen_plug", "switch.kitchen_plug"
+    )

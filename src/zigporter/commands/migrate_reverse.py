@@ -5,7 +5,6 @@ devices are removed from Z2M and paired with ZHA.
 """
 
 import asyncio
-import re
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +20,7 @@ from zigporter.commands.rename_device import (
     resolve_odd_entities,
     slugify,
 )
+from zigporter.entity_matching import match_stale_entities
 from zigporter.ha_client import HAClient
 from zigporter.migration_state import (
     DeviceStatus,
@@ -448,9 +448,6 @@ async def _step_assign_area(device: Z2MDevice, ha_client: HAClient, zha_device_i
         console.print(f"[yellow]Could not set area: {exc}[/yellow]")
 
 
-_NUMERIC_SUFFIX_PAT = re.compile(r"^(.+)_\d+$")
-
-
 async def _wait_for_zha_device_in_ha(
     device: Z2MDevice, ha_client: HAClient, timeout: int = 90
 ) -> str | None:
@@ -473,7 +470,7 @@ async def _wait_for_zha_device_in_ha(
 
 
 async def step_reconcile_entity_ids(device: Z2MDevice, ha_client: HAClient) -> None:
-    """Step 5: Restore entity IDs — resolve stale MQTT entities and _2/_3 suffix conflicts."""
+    """Step 5: Restore entity IDs — resolve stale MQTT entities that still hold the original IDs."""
     _print_step(5, "Restore entity IDs")
 
     zha_device_id = await _wait_for_zha_device_in_ha(device, ha_client)
@@ -487,30 +484,24 @@ async def step_reconcile_entity_ids(device: Z2MDevice, ha_client: HAClient) -> N
     full_registry = await ha_client.get_entity_registry()
     zha_entities = [e for e in full_registry if e.get("device_id") == zha_device_id]
 
-    # Index the full registry by entity_id so we can detect stale conflicts.
-    registry_by_id = {e["entity_id"]: e for e in full_registry}
-
-    # --- Numeric-suffix conflicts ---
-    # When stale MQTT entities still occupy the original entity IDs, ZHA entities
-    # get _2/_3/etc. suffixes. We detect and resolve this.
-    suffix_resolvable: list[tuple[str, str]] = []  # (zha_id_with_suffix, base_id)
-    for entry in zha_entities:
-        current_id = entry["entity_id"]
-        m = _NUMERIC_SUFFIX_PAT.match(current_id)
-        if not m:
-            continue
-        base_id = m.group(1)
-        stale = registry_by_id.get(base_id)
-        if stale and stale.get("device_id") != zha_device_id:
-            suffix_resolvable.append((current_id, base_id))
+    # --- Stale MQTT entities that kept the original IDs ---
+    # Either HA appended _2/_3 to the new ZHA entities, or (with area-prefixed entity IDs) the
+    # new IDs differ from the old ones without colliding.
+    other_device_ids = {
+        e["entity_id"] for e in full_registry if e.get("device_id") != zha_device_id
+    }
+    stale_ids = other_device_ids & {e.entity_id for e in device.entities}
+    suffix_resolvable = match_stale_entities(
+        [e["entity_id"] for e in zha_entities], stale_ids, occupied_ids=other_device_ids
+    )
 
     if not suffix_resolvable:
         console.print("[green]✓ Entity IDs already use expected names[/green]")
         return
 
     console.print(
-        "\n  [yellow]ZHA entities have a numeric suffix because stale MQTT entities still "
-        "occupy the original IDs.[/yellow]\n"
+        "\n  [yellow]ZHA entities have different IDs because stale MQTT entities still "
+        "hold the original ones.[/yellow]\n"
         "  Deleting the stale entries restores original entity IDs and fixes your dashboards:\n"
     )
     for zha_id, base_id in suffix_resolvable:
@@ -526,7 +517,7 @@ async def step_reconcile_entity_ids(device: Z2MDevice, ha_client: HAClient) -> N
         style=_STYLE,
     ).unsafe_ask_async()
     if not confirmed:
-        console.print("[yellow]Suffix conflict resolution skipped.[/yellow]")
+        console.print("[yellow]Entity ID restore skipped.[/yellow]")
         return
 
     for zha_id, base_id in suffix_resolvable:

@@ -161,6 +161,22 @@ def test_find_stale_pairs_detects_suffix_conflicts():
     }
 
 
+def test_find_stale_pairs_detects_area_prefixed_ids():
+    """Without a _2 suffix, an area-prefixed Z2M entity still maps back to its stale ZHA ID."""
+    devices = [
+        _zha_dev("dev-zha", "00:11:22:33:44:55:66:77"),
+        _z2m_dev("dev-z2m", "0011223344556677", name="Living Room Plug"),
+    ]
+    entities = [
+        _entity("switch.plug", "dev-zha"),
+        _entity("switch.living_room_plug", "dev-z2m"),
+        _entity("sensor.linkquality", "dev-z2m"),
+    ]
+    pairs = find_stale_pairs(devices, entities)
+
+    assert pairs[0].suffix_renames == [("switch.living_room_plug", "switch.plug")]
+
+
 def test_find_stale_pairs_z2m_suffix_without_stale_conflict_ignored():
     """A _2 suffix on a Z2M entity is only flagged if the base ID exists on the ZHA device."""
     devices = [
