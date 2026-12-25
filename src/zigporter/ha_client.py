@@ -11,6 +11,7 @@ backend. Use ``is_yaml_mode()`` to distinguish it from a fetch failure (``None``
 import json
 import ssl
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -115,6 +116,53 @@ class HAClient:
                 results[key] = msg["result"]
 
         return results
+
+    async def get_entity_history(
+        self, entity_ids: list[str], start: datetime, end: datetime
+    ) -> dict[str, list[tuple[datetime, str]]]:
+        """Fetch recorder state changes for ``entity_ids`` between ``start`` and ``end``.
+
+        Returns ``{entity_id: [(timestamp, state), ...]}`` in chronological order. HA only keeps
+        as much history as the recorder's retention (10 days by default), so the earliest row is
+        the start of what is known, not necessarily when the entity was created.
+        """
+        async with self._ws_session() as ws:
+            await ws.send(
+                json.dumps(
+                    {
+                        "id": 1,
+                        "type": "history/history_during_period",
+                        "start_time": start.isoformat(),
+                        "end_time": end.isoformat(),
+                        "entity_ids": entity_ids,
+                        "include_start_time_state": True,
+                        "significant_changes_only": False,
+                        "minimal_response": True,
+                        "no_attributes": True,
+                    }
+                )
+            )
+            msg = json.loads(await ws.recv())
+            if not msg.get("success"):
+                raise RuntimeError(
+                    f"WebSocket command 'history/history_during_period' failed: {msg}"
+                )
+
+        history: dict[str, list[tuple[datetime, str]]] = {}
+        for entity_id, rows in msg["result"].items():
+            parsed = []
+            for row in rows:
+                raw = row.get("lu", row.get("last_updated"))
+                if raw is None:
+                    continue
+                ts = (
+                    datetime.fromtimestamp(raw, UTC)
+                    if isinstance(raw, int | float)
+                    else datetime.fromisoformat(raw)
+                )
+                parsed.append((ts, str(row.get("s", row.get("state")))))
+            history[entity_id] = parsed
+        return history
 
     async def get_states(self) -> list[dict[str, Any]]:
         """Fetch all entity states via REST API."""

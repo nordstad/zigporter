@@ -614,6 +614,11 @@ def stale(
         "--note",
         help="Note text attached when using --action mark-stale.",
     ),
+    offline_for: str | None = typer.Option(
+        None,
+        "--offline-for",
+        help="Only show devices known to have been offline at least this long (e.g. 12h, 14d, 2w).",
+    ),
 ) -> None:
     """Identify and manage offline/stale devices across all integrations.
 
@@ -634,6 +639,7 @@ def stale(
         device=device,
         action=action,
         note=note,
+        offline_for=offline_for,
     )
 
 
