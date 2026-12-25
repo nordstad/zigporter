@@ -482,9 +482,9 @@ def inspect(
         False, "--debug", help="Print Lovelace fetch diagnostics before the report."
     ),
     backend: str = typer.Option(
-        "zha",
+        "all",
         "--backend",
-        help="Device source to search: zha, z2m (Zigbee2MQTT), or all (every HA device).",
+        help="Device source to search: all (every HA device), zha, or z2m (Zigbee2MQTT).",
     ),
     json_output: bool = typer.Option(False, "--json", help="Output result as JSON."),
 ) -> None:
@@ -492,7 +492,7 @@ def inspect(
 
     Connects live to Home Assistant, lets you pick a device, and prints a full
     dependency report.  Pass a device argument to skip the interactive picker.
-    Use --backend z2m or --backend all to inspect non-ZHA devices.
+    Use --backend zha or --backend z2m to limit the search to one integration.
     """
     ha_url, token, verify_ssl = _get_config()
     inspect_command(

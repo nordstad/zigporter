@@ -370,6 +370,16 @@ def test_stale_command_cli_with_device_and_action(mocker):
     assert kwargs["action"] == "ignore"
 
 
+def test_inspect_command_searches_all_backends_by_default(mocker):
+    """Without --backend, inspect must also find Z2M devices."""
+    mocker.patch("zigporter.main._get_config", return_value=("http://ha", "tok", True))
+    mock_inspect = mocker.patch("zigporter.main.inspect_command")
+    result = runner.invoke(app, ["inspect", "Attic Climate"])
+    assert result.exit_code == 0
+    _, kwargs = mock_inspect.call_args
+    assert kwargs["backend"] == "all"
+
+
 def test_inspect_command_json_flag(mocker):
     """inspect CLI passes json_output=True when --json flag is set."""
     mocker.patch("zigporter.main._ensure_config")

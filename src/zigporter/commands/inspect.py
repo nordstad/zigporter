@@ -572,7 +572,7 @@ async def run_inspect(
     verify_ssl: bool,
     debug: bool = False,
     device: str | None = None,
-    backend: str = "zha",
+    backend: str = "all",
     json_output: bool = False,
 ) -> None:
     _VALID_BACKENDS = {"zha", "z2m", "all"}
