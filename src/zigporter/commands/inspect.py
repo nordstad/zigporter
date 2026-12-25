@@ -268,6 +268,17 @@ def build_deps(
 # ---------------------------------------------------------------------------
 
 
+def describe_dependents(deps: DeviceDeps) -> list[str]:
+    """One short line per automation, script, scene and dashboard card that uses the device."""
+    lines = [f"Automation: {a.get('alias') or a.get('id', '?')}" for a in deps.automations]
+    lines += [f"Script: {s.get('alias') or s.get('id', '?')}" for s in deps.scripts]
+    lines += [f"Scene: {s.get('name') or s.get('id', '?')}" for s in deps.scenes]
+    for ref in deps.dashboard_refs:
+        card = f'{ref.card_type} "{ref.card_title}"' if ref.card_title else ref.card_type
+        lines.append(f"Dashboard: {ref.dashboard_title} › {ref.view_title} › {card}")
+    return lines
+
+
 def show_report(deps: DeviceDeps) -> None:
     meta_parts = [f"IEEE: [dim]{deps.ieee}[/dim]"] if deps.ieee else []
     if deps.area_name:

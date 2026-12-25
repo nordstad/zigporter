@@ -1,6 +1,6 @@
 """Tests for the stale command detection logic and helpers."""
 
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import questionary
@@ -9,6 +9,7 @@ from zigporter.commands.stale import (
     _DONE,
     _device_is_offline,
     _do_remove_device,
+    _fetch_dependents,
     _handle_clear,
     _handle_ignore,
     _handle_mark_stale,
@@ -16,12 +17,22 @@ from zigporter.commands.stale import (
     _handle_suppress,
     _integration,
     _is_ha_core_device,
+    _show_dependents,
     _show_device_detail,
     _zha_ieee_from_identifiers,
     detect_offline_devices,
     stale_command,
 )
 from zigporter.stale_state import StaleDeviceStatus, StaleState, mark_stale, mark_suppressed
+
+_real_show_dependents = _show_dependents
+
+
+@pytest.fixture(autouse=True)
+def _no_dependents_lookup(mocker):
+    """The removal tests mock asyncio.run; keep them off the live dependents lookup."""
+    return mocker.patch("zigporter.commands.stale._show_dependents", return_value=0)
+
 
 # ---------------------------------------------------------------------------
 # _is_ha_core_device
@@ -1163,3 +1174,108 @@ def test_stale_command_prune_plural_message(mocker, tmp_path, capsys):
     state = load_stale_state(state_path)
     assert "ghost-1" not in state.devices
     assert "ghost-2" not in state.devices
+
+
+# ---------------------------------------------------------------------------
+# dependents shown before removal
+# ---------------------------------------------------------------------------
+
+
+def test_show_dependents_lists_references(mocker):
+    mocker.patch(
+        "zigporter.commands.stale._fetch_dependents",
+        new=AsyncMock(return_value=["Automation: Morning", "Scene: Evening"]),
+    )
+    con = mocker.patch("zigporter.commands.stale.console")
+
+    n = _real_show_dependents(_device_fixture(), "url", "tok", False)
+
+    assert n == 2
+    printed = " ".join(str(c.args[0]) for c in con.print.call_args_list)
+    assert "2 reference(s) will break" in printed
+    assert "Automation: Morning" in printed
+    assert "Scene: Evening" in printed
+    assert "YAML" in printed
+
+
+def test_show_dependents_none_found(mocker):
+    mocker.patch("zigporter.commands.stale._fetch_dependents", new=AsyncMock(return_value=[]))
+    con = mocker.patch("zigporter.commands.stale.console")
+
+    n = _real_show_dependents(_device_fixture(), "url", "tok", False)
+
+    assert n == 0
+    printed = " ".join(str(c.args[0]) for c in con.print.call_args_list)
+    assert "No automations, scripts, scenes or dashboards reference" in printed
+
+
+def test_show_dependents_lookup_failure_does_not_block(mocker):
+    mocker.patch(
+        "zigporter.commands.stale._fetch_dependents",
+        new=AsyncMock(side_effect=RuntimeError("ws down")),
+    )
+    con = mocker.patch("zigporter.commands.stale.console")
+
+    n = _real_show_dependents(_device_fixture(), "url", "tok", False)
+
+    assert n == 0
+    printed = " ".join(str(c.args[0]) for c in con.print.call_args_list)
+    assert "Could not check references" in printed
+
+
+async def test_fetch_dependents_uses_inspect_data(mocker):
+    all_data = {"marker": True}
+    mocker.patch("zigporter.commands.stale.fetch_all_data", new=AsyncMock(return_value=all_data))
+    build = mocker.patch("zigporter.commands.stale.build_deps", return_value="deps")
+    describe = mocker.patch(
+        "zigporter.commands.stale.describe_dependents", return_value=["Script: Goodnight"]
+    )
+
+    lines = await _fetch_dependents("url", "tok", False, "dev-1")
+
+    build.assert_called_once_with("dev-1", all_data)
+    describe.assert_called_once_with("deps")
+    assert lines == ["Script: Goodnight"]
+
+
+async def test_fetch_dependents_unknown_device_returns_empty(mocker):
+    mocker.patch("zigporter.commands.stale.fetch_all_data", new=AsyncMock(return_value={}))
+    mocker.patch("zigporter.commands.stale.build_deps", return_value=None)
+
+    assert await _fetch_dependents("url", "tok", False, "gone") == []
+
+
+def test_handle_remove_confirm_mentions_references(mocker, tmp_path, _no_dependents_lookup):
+    _no_dependents_lookup.return_value = 3
+    confirm = mocker.patch(
+        "questionary.confirm", return_value=MagicMock(ask=MagicMock(return_value=False))
+    )
+    mock_run = mocker.patch("zigporter.commands.stale.asyncio.run")
+
+    _handle_remove(_device_fixture(), StaleState(), tmp_path / "s.json", set(), "url", "tok", False)
+
+    assert "3 reference(s) will break" in confirm.call_args.args[0]
+    mock_run.assert_not_called()
+
+
+def test_handle_remove_confirm_has_no_reference_text_when_none(
+    mocker, tmp_path, _no_dependents_lookup
+):
+    confirm = mocker.patch(
+        "questionary.confirm", return_value=MagicMock(ask=MagicMock(return_value=False))
+    )
+
+    _handle_remove(_device_fixture(), StaleState(), tmp_path / "s.json", set(), "url", "tok", False)
+
+    assert "reference" not in confirm.call_args.args[0]
+
+
+def test_headless_remove_shows_dependents_first(mocker, tmp_path, _no_dependents_lookup):
+    mocker.patch("zigporter.commands.stale._fetch_offline_devices", side_effect=_fake_fetch_one)
+    mocker.patch("zigporter.commands.stale._do_remove_device", new=AsyncMock(return_value=True))
+
+    stale_command(
+        "url", "tok", False, state_path=tmp_path / "s.json", device="Old Bulb", action="remove"
+    )
+
+    _no_dependents_lookup.assert_called_once()
