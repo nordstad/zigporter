@@ -1,5 +1,7 @@
 """Tests for the stale command detection logic and helpers."""
 
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -20,7 +22,12 @@ from zigporter.commands.stale import (
     _show_dependents,
     _show_device_detail,
     _zha_ieee_from_identifiers,
+    compute_offline_since,
     detect_offline_devices,
+    filter_offline_for,
+    format_offline_duration,
+    parse_offline_for,
+    resolve_offline_since,
     stale_command,
 )
 from zigporter.stale_state import StaleDeviceStatus, StaleState, mark_stale, mark_suppressed
@@ -1279,3 +1286,299 @@ def test_headless_remove_shows_dependents_first(mocker, tmp_path, _no_dependents
     )
 
     _no_dependents_lookup.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# offline duration
+# ---------------------------------------------------------------------------
+
+_NOW = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
+
+
+def _t(days_ago: float) -> datetime:
+    return _NOW - timedelta(days=days_ago)
+
+
+def test_parse_offline_for_units():
+    assert parse_offline_for("12h") == timedelta(hours=12)
+    assert parse_offline_for("14d") == timedelta(days=14)
+    assert parse_offline_for("2w") == timedelta(weeks=2)
+    assert parse_offline_for(" 3D ") == timedelta(days=3)
+
+
+@pytest.mark.parametrize("bad", ["", "14", "d", "1.5d", "-2d", "2 weeks", "14m"])
+def test_parse_offline_for_rejects_bad_input(bad):
+    with pytest.raises(ValueError, match="Invalid duration"):
+        parse_offline_for(bad)
+
+
+def test_compute_since_exact_when_history_shows_going_offline():
+    history = {"sensor.a": [(_t(9), "21"), (_t(5), "unavailable")]}
+
+    assert compute_offline_since(history, ["sensor.a"]) == (_t(5), True)
+
+
+def test_compute_since_is_lower_bound_when_offline_from_start_of_history():
+    history = {"sensor.a": [(_t(9), "unavailable")]}
+
+    assert compute_offline_since(history, ["sensor.a"]) == (_t(9), False)
+
+
+def test_compute_since_uses_start_of_trailing_offline_run():
+    history = {
+        "sensor.a": [
+            (_t(9), "unavailable"),
+            (_t(7), "20"),
+            (_t(6), "unavailable"),
+            (_t(4), "unknown"),
+        ]
+    }
+
+    assert compute_offline_since(history, ["sensor.a"]) == (_t(6), True)
+
+
+def test_compute_since_device_is_offline_when_the_last_entity_dropped():
+    history = {
+        "sensor.a": [(_t(9), "1"), (_t(8), "unavailable")],
+        "sensor.b": [(_t(9), "1"), (_t(3), "unavailable")],
+    }
+
+    assert compute_offline_since(history, ["sensor.a", "sensor.b"]) == (_t(3), True)
+
+
+def test_compute_since_exact_beats_lower_bound_from_other_entity():
+    history = {
+        "sensor.a": [(_t(9), "unavailable")],
+        "sensor.b": [(_t(9), "1"), (_t(2), "unavailable")],
+    }
+
+    assert compute_offline_since(history, ["sensor.a", "sensor.b"]) == (_t(2), True)
+
+
+def test_compute_since_unknown_without_history():
+    assert compute_offline_since({}, ["sensor.a"]) == (None, False)
+    assert compute_offline_since({"sensor.a": []}, ["sensor.a"]) == (None, False)
+    assert compute_offline_since({}, []) == (None, False)
+
+
+def test_compute_since_ignores_entity_that_history_says_is_online():
+    history = {"sensor.a": [(_t(5), "unavailable"), (_t(1), "20")]}
+
+    assert compute_offline_since(history, ["sensor.a"]) == (None, False)
+
+
+def test_resolve_since_exact_is_kept():
+    assert resolve_offline_since(_t(3), True, _t(30)) == (_t(3), True)
+
+
+def test_resolve_since_earlier_first_seen_extends_lower_bound():
+    assert resolve_offline_since(_t(9), False, _t(30)) == (_t(30), False)
+
+
+def test_resolve_since_later_first_seen_is_ignored():
+    assert resolve_offline_since(_t(9), False, _t(1)) == (_t(9), False)
+
+
+def test_resolve_since_only_first_seen_available():
+    assert resolve_offline_since(None, False, _t(2)) == (_t(2), False)
+
+
+def test_resolve_since_nothing_known():
+    assert resolve_offline_since(None, False, None) == (None, False)
+
+
+@pytest.mark.parametrize(
+    ("since", "exact", "expected"),
+    [
+        (None, False, ""),
+        (_NOW - timedelta(days=3, hours=5), True, "3d"),
+        (_NOW - timedelta(days=9), False, "9d+"),
+        (_NOW - timedelta(hours=5), True, "5h"),
+        (_NOW - timedelta(hours=5), False, "5h+"),
+        (_NOW - timedelta(minutes=20), True, "<1h"),
+        (_NOW - timedelta(minutes=20), False, "?"),
+    ],
+)
+def test_format_offline_duration(since, exact, expected):
+    assert format_offline_duration(since, exact, _NOW) == expected
+
+
+def test_filter_offline_for_keeps_known_long_offline_devices():
+    offline = [
+        {"name": "exact-long", "offline_since": _t(20), "offline_exact": True},
+        {"name": "bound-long", "offline_since": _t(15), "offline_exact": False},
+        {"name": "short", "offline_since": _t(3), "offline_exact": True},
+        {"name": "bound-short", "offline_since": _t(9), "offline_exact": False},
+        {"name": "unknown", "offline_since": None, "offline_exact": False},
+        {"name": "missing-key"},
+    ]
+
+    kept, skipped = filter_offline_for(offline, timedelta(days=14), _NOW)
+
+    assert [d["name"] for d in kept] == ["exact-long", "bound-long"]
+    assert skipped == 4
+
+
+async def test_fetch_offline_devices_attaches_history_durations(mocker):
+    from zigporter.commands.stale import _fetch_offline_devices
+
+    mock_ha = mocker.AsyncMock()
+    mock_ha.get_stale_check_data.return_value = {
+        "device_registry": [{"id": "d1", "name": "Bulb", "identifiers": [["zha", "x"]]}],
+        "entity_registry": [{"entity_id": "light.bulb", "device_id": "d1", "disabled_by": None}],
+        "area_registry": [],
+    }
+    mock_ha.get_states.return_value = [{"entity_id": "light.bulb", "state": "unavailable"}]
+    mock_ha.get_entity_history.return_value = {
+        "light.bulb": [(_t(8), "on"), (_t(4), "unavailable")]
+    }
+    mocker.patch("zigporter.commands.stale.HAClient", return_value=mock_ha)
+
+    offline = await _fetch_offline_devices("url", "tok", False)
+
+    assert offline[0]["offline_since"] == _t(4)
+    assert offline[0]["offline_exact"] is True
+    assert mock_ha.get_entity_history.call_args.args[0] == ["light.bulb"]
+
+
+async def test_fetch_offline_devices_survives_missing_recorder(mocker):
+    from zigporter.commands.stale import _fetch_offline_devices
+
+    mock_ha = mocker.AsyncMock()
+    mock_ha.get_stale_check_data.return_value = {
+        "device_registry": [{"id": "d1", "name": "Bulb", "identifiers": [["zha", "x"]]}],
+        "entity_registry": [{"entity_id": "light.bulb", "device_id": "d1", "disabled_by": None}],
+        "area_registry": [],
+    }
+    mock_ha.get_states.return_value = [{"entity_id": "light.bulb", "state": "unavailable"}]
+    mock_ha.get_entity_history.side_effect = RuntimeError("unknown_command")
+    mocker.patch("zigporter.commands.stale.HAClient", return_value=mock_ha)
+
+    offline = await _fetch_offline_devices("url", "tok", False)
+
+    assert offline[0]["offline_since"] is None
+    assert offline[0]["offline_exact"] is False
+
+
+async def test_fetch_offline_devices_ghost_device_skips_history_call(mocker):
+    from zigporter.commands.stale import _fetch_offline_devices
+
+    mock_ha = mocker.AsyncMock()
+    mock_ha.get_stale_check_data.return_value = {
+        "device_registry": [{"id": "d1", "name": "Ghost", "identifiers": [["zha", "x"]]}],
+        "entity_registry": [],
+        "area_registry": [],
+    }
+    mock_ha.get_states.return_value = []
+    mocker.patch("zigporter.commands.stale.HAClient", return_value=mock_ha)
+
+    offline = await _fetch_offline_devices("url", "tok", False)
+
+    mock_ha.get_entity_history.assert_not_called()
+    assert offline[0]["offline_since"] is None
+
+
+def _dev(device_id, name, since, exact):
+    return {
+        "device_id": device_id,
+        "name": name,
+        "area_name": "",
+        "integration": "zha",
+        "identifiers": [],
+        "entity_ids": [],
+        "state_map": {},
+        "offline_since": since,
+        "offline_exact": exact,
+    }
+
+
+def test_stale_command_offline_for_filters_and_reports_skipped(mocker, tmp_path):
+    long_ago = datetime.now(UTC) - timedelta(days=30)
+    recent = datetime.now(UTC) - timedelta(days=2)
+    mocker.patch(
+        "zigporter.commands.stale._fetch_offline_devices",
+        new=AsyncMock(
+            return_value=[
+                _dev("d-old", "Old Bulb", long_ago, True),
+                _dev("d-new", "New Bulb", recent, True),
+                _dev("d-unknown", "Mystery", None, False),
+            ]
+        ),
+    )
+    con = mocker.patch("zigporter.commands.stale.console")
+    shown = mocker.patch("zigporter.commands.stale._show_device_detail")
+
+    stale_command(
+        "url", "tok", False, state_path=tmp_path / "s.json", device="Bulb", offline_for="14d"
+    )
+
+    printed = " ".join(str(c.args[0]) for c in con.print.call_args_list)
+    assert "2 device(s) skipped" in printed
+    assert shown.call_args.args[0]["name"] == "Old Bulb"
+
+
+def test_stale_command_offline_for_nothing_matches(mocker, tmp_path):
+    mocker.patch(
+        "zigporter.commands.stale._fetch_offline_devices",
+        new=AsyncMock(return_value=[_dev("d1", "Bulb", datetime.now(UTC), True)]),
+    )
+    con = mocker.patch("zigporter.commands.stale.console")
+    picker = mocker.patch("questionary.select")
+
+    stale_command("url", "tok", False, state_path=tmp_path / "s.json", offline_for="14d")
+
+    printed = " ".join(str(c.args[0]) for c in con.print.call_args_list)
+    assert "No devices known to be offline for 14d" in printed
+    picker.assert_not_called()
+
+
+def test_stale_command_offline_for_invalid_value(mocker, tmp_path):
+    fetch = mocker.patch("zigporter.commands.stale._fetch_offline_devices", new=AsyncMock())
+    con = mocker.patch("zigporter.commands.stale.console")
+
+    stale_command("url", "tok", False, state_path=tmp_path / "s.json", offline_for="soon")
+
+    assert "Invalid duration" in str(con.print.call_args.args[0])
+    fetch.assert_not_called()
+
+
+def test_stale_command_offline_for_does_not_prune_filtered_devices(mocker, tmp_path):
+    """Devices hidden by the filter must keep their saved status."""
+    state_path = tmp_path / "s.json"
+    state = StaleState()
+    mark_stale(state, "d-new", "New Bulb", note="keep me")
+    from zigporter.stale_state import load_stale_state, save_stale_state
+
+    save_stale_state(state, state_path)
+    mocker.patch(
+        "zigporter.commands.stale._fetch_offline_devices",
+        new=AsyncMock(
+            return_value=[
+                _dev("d-old", "Old Bulb", datetime.now(UTC) - timedelta(days=30), True),
+                _dev("d-new", "New Bulb", datetime.now(UTC) - timedelta(days=1), True),
+            ]
+        ),
+    )
+    mocker.patch("zigporter.commands.stale.console")
+    mocker.patch("zigporter.commands.stale._show_device_detail")
+
+    stale_command("url", "tok", False, state_path=state_path, device="Old", offline_for="14d")
+
+    assert load_stale_state(state_path).devices["d-new"].note == "keep me"
+
+
+def test_picker_row_and_detail_show_duration(mocker):
+    from zigporter.commands.stale import _build_picker_choices
+
+    dev = _dev("d1", "Old Bulb", datetime.now(UTC) - timedelta(days=9), False)
+
+    choices = _build_picker_choices([dev], StaleState())
+    row = next(c for c in choices if getattr(c, "value", None) is dev).title
+    assert "9d+" in row
+
+    con = mocker.patch("zigporter.commands.stale.console")
+    mocker.patch("questionary.select", return_value=MagicMock(ask=MagicMock(return_value="back")))
+    _show_device_detail(dev, StaleState(), Path("unused"), set(), "url", "tok", False)
+    printed = " ".join(str(c.args[0]) for c in con.print.call_args_list)
+    assert "Offline for 9d+" in printed
+    assert "at least since" in printed

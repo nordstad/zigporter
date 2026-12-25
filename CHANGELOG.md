@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `stale` shows how long each device has been offline, from HA's recorder history (`9d+` means at least that long), and `--offline-for 14d` lists only devices known to have been offline that long (#226)
+
 ### Changed
 
 - `stale` shows the automations, scripts, scenes and dashboard cards that reference a device before removing it, and the confirmation names how many references will break (#226)

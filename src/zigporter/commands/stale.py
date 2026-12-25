@@ -1,6 +1,8 @@
 """Interactive command for identifying and managing offline/stale HA devices."""
 
 import asyncio
+import re
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -139,6 +141,92 @@ def detect_offline_devices(
 
 
 # ---------------------------------------------------------------------------
+# Offline duration
+# ---------------------------------------------------------------------------
+
+# HA's recorder keeps 10 days by default, so asking for more only costs nothing when it is
+# configured to keep longer.
+_HISTORY_WINDOW = timedelta(days=60)
+_DURATION_PAT = re.compile(r"^(\d+)([hdw])$")
+_DURATION_UNITS = {"h": timedelta(hours=1), "d": timedelta(days=1), "w": timedelta(weeks=1)}
+
+
+def parse_offline_for(text: str) -> timedelta:
+    """Parse ``12h``, ``14d`` or ``2w`` into a timedelta."""
+    m = _DURATION_PAT.match(text.strip().lower())
+    if not m:
+        raise ValueError(f"Invalid duration {text!r} (use e.g. 12h, 14d or 2w)")
+    return int(m.group(1)) * _DURATION_UNITS[m.group(2)]
+
+
+def compute_offline_since(
+    history: dict[str, list[tuple[datetime, str]]], entity_ids: list[str]
+) -> tuple[datetime | None, bool]:
+    """Work out when a device went offline from recorder history.
+
+    Returns ``(since, exact)``. ``exact`` is True when history shows the device changing from
+    online to offline. If every entity was already offline at the start of the recorded history,
+    ``since`` is only a lower bound (the device may have been offline for much longer).
+    """
+    starts: list[tuple[datetime, bool]] = []
+    for entity_id in entity_ids:
+        rows = history.get(entity_id) or []
+        run_start = len(rows)
+        while run_start > 0 and rows[run_start - 1][1] in _OFFLINE_STATES:
+            run_start -= 1
+        if run_start == len(rows):
+            continue
+        starts.append((rows[run_start][0], run_start > 0))
+
+    if not starts:
+        return None, False
+    exact = [ts for ts, is_exact in starts if is_exact]
+    if exact:
+        return max(exact), True
+    return max(ts for ts, _ in starts), False
+
+
+def resolve_offline_since(
+    since: datetime | None, exact: bool, first_seen: datetime | None
+) -> tuple[datetime | None, bool]:
+    """Prefer an exact time; otherwise take the earliest evidence, including zigporter's own."""
+    if exact or first_seen is None:
+        return since, exact
+    if since is None or first_seen < since:
+        return first_seen, False
+    return since, False
+
+
+def format_offline_duration(
+    since: datetime | None, exact: bool, now: datetime | None = None
+) -> str:
+    """Short duration such as ``3d`` or ``9d+`` (``+`` means at least this long, ``?`` unknown)."""
+    if since is None:
+        return ""
+    delta = (now or datetime.now(UTC)) - since
+    if delta.days >= 1:
+        text = f"{delta.days}d"
+    elif delta.total_seconds() >= 3600:
+        text = f"{int(delta.total_seconds() // 3600)}h"
+    else:
+        return "<1h" if exact else "?"
+    return text if exact else f"{text}+"
+
+
+def filter_offline_for(
+    offline: list[dict[str, Any]], threshold: timedelta, now: datetime | None = None
+) -> tuple[list[dict[str, Any]], int]:
+    """Keep devices known to have been offline for at least ``threshold``.
+
+    Returns ``(kept, skipped)``. A device whose duration is only a lower bound is kept when that
+    bound already reaches the threshold; devices with no known duration are skipped.
+    """
+    now = now or datetime.now(UTC)
+    kept = [d for d in offline if d.get("offline_since") and now - d["offline_since"] >= threshold]
+    return kept, len(offline) - len(kept)
+
+
+# ---------------------------------------------------------------------------
 # Async helpers
 # ---------------------------------------------------------------------------
 
@@ -147,12 +235,26 @@ async def _fetch_offline_devices(ha_url: str, token: str, verify_ssl: bool) -> l
     client = HAClient(ha_url, token, verify_ssl)
     ws_data = await client.get_stale_check_data()
     states = await client.get_states()
-    return detect_offline_devices(
+    offline = detect_offline_devices(
         device_registry=ws_data["device_registry"],
         entity_registry=ws_data["entity_registry"],
         area_registry=ws_data["area_registry"],
         states=states,
     )
+
+    history: dict[str, list[tuple[datetime, str]]] = {}
+    entity_ids = [eid for d in offline for eid in d["entity_ids"]]
+    if entity_ids:
+        now = datetime.now(UTC)
+        try:
+            history = await client.get_entity_history(entity_ids, now - _HISTORY_WINDOW, now)
+        except (RuntimeError, OSError):
+            history = {}  # recorder disabled or command unavailable — durations stay unknown
+    for device in offline:
+        device["offline_since"], device["offline_exact"] = compute_offline_since(
+            history, device["entity_ids"]
+        )
+    return offline
 
 
 def _zha_ieee_from_identifiers(identifiers: list) -> str | None:
@@ -249,8 +351,11 @@ def _build_picker_choices(offline: list[dict[str, Any]], state: StaleState) -> l
             )
 
         area = f"{device['area_name']:<18}" if device["area_name"] else " " * 18
+        duration = format_offline_duration(
+            device.get("offline_since"), device.get("offline_exact", False)
+        )
         note = f"· {entry.note[:35]}" if entry and entry.note else ""
-        row = f"  {device['name']:<40}  {area}  {note}"
+        row = f"  {device['name']:<40}  {area}  {duration:<6}  {note}"
         choices.append(questionary.Choice(title=row, value=device))
 
     choices.append(questionary.Separator("─" * 56))
@@ -392,6 +497,17 @@ def _show_device_detail(
         f"\n[bold]{device['name']}[/bold]{area_str}\n"
         f"Integration: {device['integration']}  ·  Entities: {entity_summary}"
     )
+    since = device.get("offline_since")
+    exact = device.get("offline_exact", False)
+    duration = format_offline_duration(since, exact)
+    if duration and duration != "?":
+        if exact:
+            console.print(f"Offline for {duration}  [dim](since {since:%Y-%m-%d %H:%M})[/dim]")
+        else:
+            console.print(
+                f"Offline for {duration}  "
+                f"[dim](at least since {since:%Y-%m-%d}; earlier history is not available)[/dim]"
+            )
     if entry and entry.note:
         console.print(f"[dim]Note: {entry.note}[/dim]")
 
@@ -446,10 +562,19 @@ def stale_command(
     device: str | None = None,
     action: str | None = None,
     note: str | None = None,
+    offline_for: str | None = None,
 ) -> None:
     """Identify and interactively manage offline/stale HA devices."""
     if state_path is None:
         state_path = default_stale_path()
+
+    threshold: timedelta | None = None
+    if offline_for is not None:
+        try:
+            threshold = parse_offline_for(offline_for)
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/red]")
+            return
 
     if action is not None and device is None:
         console.print("[red]--action requires a device argument.[/red]")
@@ -490,6 +615,24 @@ def stale_command(
         )
 
     save_stale_state(state, state_path)
+
+    for dev in offline:
+        dev["offline_since"], dev["offline_exact"] = resolve_offline_since(
+            dev.get("offline_since"),
+            dev.get("offline_exact", False),
+            state.devices[dev["device_id"]].first_seen_offline_at,
+        )
+
+    if threshold is not None:
+        offline, skipped = filter_offline_for(offline, threshold)
+        if skipped:
+            console.print(
+                f"[dim]({skipped} device(s) skipped: not known to have been offline for "
+                f"{offline_for}; HA history and zigporter's own records only reach back so far)[/dim]"
+            )
+        if not offline:
+            console.print(f"[green]No devices known to be offline for {offline_for}.[/green]")
+            return
 
     # --- Headless / semi-headless path ---
     if device is not None:

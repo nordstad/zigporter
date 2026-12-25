@@ -410,6 +410,23 @@ def test_stale_command_cli_with_device_and_action(mocker):
     assert kwargs["action"] == "ignore"
 
 
+def test_stale_command_cli_passes_offline_for(mocker):
+    mocker.patch("zigporter.main._get_config", return_value=("https://ha.test", "tok", True))
+    mock_stale = mocker.patch("zigporter.commands.stale.stale_command")
+    result = runner.invoke(app, ["stale", "--offline-for", "14d"])
+    assert result.exit_code == 0
+    _, kwargs = mock_stale.call_args
+    assert kwargs["offline_for"] == "14d"
+
+
+def test_stale_command_cli_offline_for_defaults_to_none(mocker):
+    mocker.patch("zigporter.main._get_config", return_value=("https://ha.test", "tok", True))
+    mock_stale = mocker.patch("zigporter.commands.stale.stale_command")
+    runner.invoke(app, ["stale"])
+    _, kwargs = mock_stale.call_args
+    assert kwargs["offline_for"] is None
+
+
 def test_inspect_command_searches_all_backends_by_default(mocker):
     """Without --backend, inspect must also find Z2M devices."""
     mocker.patch("zigporter.main._get_config", return_value=("http://ha", "tok", True))

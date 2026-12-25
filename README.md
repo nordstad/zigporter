@@ -172,11 +172,20 @@ zigporter stale
 The command lists every offline device grouped as **New / Stale / Ignored**. For each
 device you can:
 
-- **Remove** — delete the entry from the HA registry
+- **Remove** — delete the entry from the HA registry (after listing the automations, scripts, scenes and dashboard cards that still reference it)
 - **Mark as stale** — add a note and come back later
 - **Ignore** — mark devices you know are intentionally offline
 - **Suppress** — permanently hide a ghost entry or false positive from all future runs
 - **Clear status** — reset to New (also un-suppresses a suppressed device)
+
+Each device shows how long it has been offline, taken from Home Assistant's recorder history.
+A value such as `9d+` means *at least* that long: HA only keeps about 10 days of history by default,
+so a device that was already offline when history begins can't be dated more precisely. Use
+`--offline-for` to list only devices known to have been offline that long:
+
+```bash
+zigporter stale --offline-for 14d   # also accepts 12h or 2w
+```
 
 Resolved entries (devices that came back online since your last run) are pruned from the
 state file automatically. Hub and gateway devices with active children (e.g. a Plejd

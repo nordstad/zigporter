@@ -799,3 +799,82 @@ async def test_get_zha_device_id_normalizes_ieee(client, mocker):
     # Input with 0x prefix, no colons
     result = await client.get_zha_device_id("0x0011223344556677")
     assert result == "dev-zha-1"
+
+
+def _ws_with_result(mocker, result_msg):
+    mock_ws = mocker.AsyncMock()
+    mock_ws.recv = mocker.AsyncMock(
+        side_effect=[
+            json.dumps({"type": "auth_required"}),
+            json.dumps({"type": "auth_ok"}),
+            json.dumps(result_msg),
+        ]
+    )
+    mock_ws.__aenter__ = mocker.AsyncMock(return_value=mock_ws)
+    mock_ws.__aexit__ = mocker.AsyncMock(return_value=False)
+    mocker.patch("websockets.connect", return_value=mock_ws)
+    return mock_ws
+
+
+async def test_get_entity_history_parses_minimal_rows(client, mocker):
+    from datetime import UTC, datetime
+
+    mock_ws = _ws_with_result(
+        mocker,
+        {
+            "id": 1,
+            "type": "result",
+            "success": True,
+            "result": {
+                "sensor.a": [
+                    {"s": "21.5", "lu": 1766000000.0},
+                    {"s": "unavailable", "lu": 1766003600.0},
+                ],
+                "sensor.b": [{"state": "on", "last_updated": "2025-12-17T19:33:20+00:00"}],
+            },
+        },
+    )
+
+    start = datetime(2025, 12, 1, tzinfo=UTC)
+    end = datetime(2025, 12, 20, tzinfo=UTC)
+    history = await client.get_entity_history(["sensor.a", "sensor.b"], start, end)
+
+    assert history["sensor.a"] == [
+        (datetime.fromtimestamp(1766000000.0, UTC), "21.5"),
+        (datetime.fromtimestamp(1766003600.0, UTC), "unavailable"),
+    ]
+    assert history["sensor.b"] == [(datetime(2025, 12, 17, 19, 33, 20, tzinfo=UTC), "on")]
+
+    sent = json.loads(mock_ws.send.call_args_list[-1].args[0])
+    assert sent["type"] == "history/history_during_period"
+    assert sent["entity_ids"] == ["sensor.a", "sensor.b"]
+    assert sent["minimal_response"] is True
+
+
+async def test_get_entity_history_skips_rows_without_timestamp(client, mocker):
+    from datetime import UTC, datetime
+
+    _ws_with_result(
+        mocker,
+        {"id": 1, "type": "result", "success": True, "result": {"sensor.a": [{"s": "on"}]}},
+    )
+
+    history = await client.get_entity_history(
+        ["sensor.a"], datetime(2025, 1, 1, tzinfo=UTC), datetime(2025, 1, 2, tzinfo=UTC)
+    )
+
+    assert history == {"sensor.a": []}
+
+
+async def test_get_entity_history_failure_raises(client, mocker):
+    from datetime import UTC, datetime
+
+    _ws_with_result(
+        mocker,
+        {"id": 1, "type": "result", "success": False, "error": {"code": "unknown_command"}},
+    )
+
+    with pytest.raises(RuntimeError, match="history/history_during_period"):
+        await client.get_entity_history(
+            ["sensor.a"], datetime(2025, 1, 1, tzinfo=UTC), datetime(2025, 1, 2, tzinfo=UTC)
+        )
