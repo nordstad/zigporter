@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-25
+
 ### Changed
 
 - `inspect` now searches all integrations by default (was ZHA only); use `--backend zha` for the old behaviour (#225)
@@ -555,7 +557,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump codecov/codecov-action from 4 to 5 (#3)
 - Bump actions/github-script from 7 to 8 (#2)
 
-[Unreleased]: https://github.com/nordstad/zigporter/compare/v1.4.2...HEAD
+[Unreleased]: https://github.com/nordstad/zigporter/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/nordstad/zigporter/compare/v1.4.2...v1.5.0
 [1.4.2]: https://github.com/nordstad/zigporter/compare/v1.4.2...v1.4.2
 [1.4.2]: https://github.com/nordstad/zigporter/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/nordstad/zigporter/compare/v1.4.1...v1.4.1
