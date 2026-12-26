@@ -7,6 +7,8 @@ from typing import Any
 class FakeHA:
     def __init__(self) -> None:
         self.unreadable: dict[str, list[str]] = {}
+        self.states: list[dict[str, Any]] = []
+        self.services: set[str] = set()
         self.entities: list[str] = []
         self.devices: dict[str, dict[str, Any]] = {}
         self.configs: dict[tuple[str, str], dict[str, Any]] = {}
@@ -31,6 +33,12 @@ class FakeHA:
     # --- reads -----------------------------------------------------------
     async def get_entity_registry(self) -> list[dict[str, Any]]:
         return [{"entity_id": e, **self.entity_info.get(e, {})} for e in self.entities]
+
+    async def get_states(self) -> list[dict[str, Any]]:
+        return self.states
+
+    async def get_service_names(self) -> set[str]:
+        return self.services
 
     async def get_device_registry(self) -> list[dict[str, Any]]:
         return [{"id": i, **d} for i, d in self.devices.items()]
