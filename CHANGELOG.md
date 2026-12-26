@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-26
+
 ### Added
 
 - `zigporter recreate-entity-ids` renames entities to the IDs Home Assistant would generate today, and rewrites every reference in automations, scripts, scenes, dashboards and helpers, which HA's own "Recreate entity IDs" action does not. Pick a scope with `--device`, `--area`, `--entity` or `--all`, narrow it with `--domain`, and protect IDs you chose yourself with `--exclude <glob>`. Renames that cannot be done (an ID that is taken, two entities wanting the same ID, cycles) are skipped and listed; chains are done in order. It shows the plan first; `--apply` writes without asking, `--json` prints the plan, and `zigporter undo` reverses it (#227)
@@ -17,7 +19,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `zigporter audit` finds references to entities and devices that do not exist, in automations, scripts, scenes, dashboards and helpers. It is read-only. A reference is broken when the entity is in no registry and has no state, or the device is not in the device registry; references to disabled entities and to entities whose integration is gone are listed as warnings. It prints what it could not read (items defined in YAML, YAML-mode dashboards). `--json` prints everything and `--fail-on-broken` exits with code 2 for CI (`--include-warnings` counts the warnings too) (#227)
 - `zigporter audit` suggests a replacement when exactly one existing entity could have taken a missing one's place (the same ID with a numeric suffix or an area prefix, or the base ID of a `_2` reference), and `--fix` applies the suggestions you accept, one question each. It needs a terminal, writes every config once and records the change, so `zigporter undo` reverses it. IDs quoted inside Jinja2 templates are listed, not patched (#227)
 - An agent skill for Claude Code, OpenCode and other agents that read `SKILL.md` files: `skills/zigporter/SKILL.md` tells an agent how to drive `audit`, `replace-device`, `recreate-entity-ids`, `stale`, `history` and `undo` through their `--json` and headless modes, plan first and write only after you agree. No MCP server is needed; see the guide (#227)
-
 
 ### Removed
 
@@ -699,7 +700,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump codecov/codecov-action from 4 to 5 (#3)
 - Bump actions/github-script from 7 to 8 (#2)
 
-[Unreleased]: https://github.com/nordstad/zigporter/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/nordstad/zigporter/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/nordstad/zigporter/compare/v1.6.0...v2.0.0
 [1.6.0]: https://github.com/nordstad/zigporter/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/nordstad/zigporter/compare/v1.4.2...v1.5.0
 [1.4.2]: https://github.com/nordstad/zigporter/compare/v1.4.2...v1.4.2
