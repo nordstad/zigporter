@@ -7,8 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-26
+
 ### Added
 
+- `stale` shows the automations, scripts, scenes, dashboards and helpers that reference a device before you remove it (#226)
+- `stale` shows how long each device has been offline, taken from Home Assistant's recorder history (`9d+` means at least that long), and `--offline-for 14d` lists only devices offline at least that long (#226)
 - `stale --json` prints offline devices (status, `offline_since`, `offline_exact`, dependents) as JSON for scripts and agents (#226)
 
 ### Changed
@@ -675,8 +679,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump codecov/codecov-action from 4 to 5 (#3)
 - Bump actions/github-script from 7 to 8 (#2)
 
-[Unreleased]: https://github.com/nordstad/zigporter/compare/v1.5.0...HEAD
-[1.5.0]: https://github.com/nordstad/zigporter/compare/v1.5.0...v1.5.0
+[Unreleased]: https://github.com/nordstad/zigporter/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/nordstad/zigporter/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/nordstad/zigporter/compare/v1.4.2...v1.5.0
 [1.4.2]: https://github.com/nordstad/zigporter/compare/v1.4.2...v1.4.2
 [1.4.2]: https://github.com/nordstad/zigporter/compare/v1.4.1...v1.4.2
