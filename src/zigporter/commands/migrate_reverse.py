@@ -22,6 +22,7 @@ from zigporter.commands.rename_device import (
 )
 from zigporter.entity_matching import match_stale_entities
 from zigporter.ha_client import HAClient
+from zigporter.journal import Journal, RecordingHAClient, RecordingZ2MClient
 from zigporter.migration_state import (
     DeviceStatus,
     MigrationState,
@@ -750,6 +751,9 @@ async def run_reverse_wizard(
 ) -> None:
     name = _device_display_name(device)
     console.rule(f"[bold]Reverse-migrating: {name}[/bold]")
+    journal = Journal(ha_client, "migrate", f"{name}: Z2M → ZHA", z2m_client=z2m_client)
+    ha_client = RecordingHAClient(ha_client, journal)
+    z2m_client = RecordingZ2MClient(z2m_client, journal)
 
     console.print(
         f"\nThis wizard will migrate [bold]{name}[/bold] from Zigbee2MQTT back to ZHA "
@@ -834,6 +838,9 @@ async def run_reverse_wizard(
         console.print("\n[yellow]Wizard interrupted. Progress saved.[/yellow]")
         mark_failed(state, ieee_key)
         save_state(state, state_path)
+    finally:
+        if journal.changeset.ops:
+            console.print(f"[dim]Recorded as {journal.changeset.id} (see: zigporter history)[/dim]")
 
 
 def _show_checklist_for_z2m_device(device: Z2MDevice) -> None:

@@ -62,6 +62,21 @@ Data Layer      models.py (Pydantic), migration_state.py (persistent JSON)
 
 **`compare` and `rename` commands have been removed** — they were unimplemented stubs. Use `migrate --status` and `list-z2m` instead.
 
+## Undo log
+
+Every command that changes HA records its changes in `~/.config/zigporter/history/` (design:
+`guides/undo-log.md`; list with `zigporter history`). `journal.Journal` reads the current value,
+writes the change and appends to the changeset file after every operation.
+
+- `rename-entity` / `rename-device` pass a `Journal` to `execute_*`; `apply_location_update`
+  takes an optional `journal` for config writes.
+- The migrate wizards and `fix-device` wrap `ha_client` / `z2m_client` in `RecordingHAClient` /
+  `RecordingZ2MClient`, so their steps are unchanged. **When you add a write method to `HAClient`
+  that a wizard step calls, add it to `RecordingHAClient` too** (renames, area changes and
+  removals are recorded; everything else passes through).
+- Tests: an autouse fixture in `tests/conftest.py` redirects the history directory to a temp
+  dir. Use `tests/fake_ha.py` (`FakeHA`) for tests that need real state.
+
 ## Configuration
 
 Run `zigporter setup` or create `~/.config/zigporter/.env`. CWD `.env` still works as

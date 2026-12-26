@@ -207,6 +207,14 @@ def test_find_stale_pairs_multiple_devices():
     assert names == {"Device A", "Device B"}
 
 
+def _assert_applied_with(mock_apply, pair, ha_mock):
+    """apply_fix receives a recording wrapper around the real client."""
+    mock_apply.assert_called_once()
+    called_pair, client = mock_apply.call_args.args
+    assert called_pair == pair
+    assert client.inner is ha_mock
+
+
 # ---------------------------------------------------------------------------
 # apply_fix tests
 # ---------------------------------------------------------------------------
@@ -332,7 +340,7 @@ async def test_run_fix_device_single_pair_confirmed(mocker):
 
     await run_fix_device("https://ha.test", "token", False)
 
-    mock_apply.assert_called_once_with(pair, ha_mock)
+    _assert_applied_with(mock_apply, pair, ha_mock)
 
 
 async def test_run_fix_device_single_pair_no_entities_confirmed(mocker):
@@ -349,7 +357,7 @@ async def test_run_fix_device_single_pair_no_entities_confirmed(mocker):
 
     await run_fix_device("https://ha.test", "token", False)
 
-    mock_apply.assert_called_once_with(pair, ha_mock)
+    _assert_applied_with(mock_apply, pair, ha_mock)
 
 
 async def test_run_fix_device_single_pair_with_renames_confirmed(mocker):
@@ -369,7 +377,7 @@ async def test_run_fix_device_single_pair_with_renames_confirmed(mocker):
 
     await run_fix_device("https://ha.test", "token", False)
 
-    mock_apply.assert_called_once_with(pair, ha_mock)
+    _assert_applied_with(mock_apply, pair, ha_mock)
 
 
 async def test_run_fix_device_single_pair_aborted(mocker):
@@ -411,7 +419,7 @@ async def test_run_fix_device_multiple_pairs_user_selects(mocker):
 
     await run_fix_device("https://ha.test", "token", False)
 
-    mock_apply.assert_called_once_with(pair1, ha_mock)
+    _assert_applied_with(mock_apply, pair1, ha_mock)
 
 
 async def test_run_fix_device_keyboard_interrupt_aborts(mocker):
@@ -545,7 +553,7 @@ async def test_run_fix_device_headless_selects_matching_pair(mocker):
     await run_fix_device("https://ha.test", "token", False, device="living")
 
     mock_select.assert_not_called()
-    mock_apply.assert_called_once_with(p1, ha_mock)
+    _assert_applied_with(mock_apply, p1, ha_mock)
 
 
 async def test_run_fix_device_headless_ambiguous_does_not_apply(mocker):
@@ -573,4 +581,4 @@ async def test_run_fix_device_apply_flag_skips_confirmation(mocker):
     await run_fix_device("https://ha.test", "token", False, apply=True)
 
     mock_confirm.assert_not_called()
-    mock_apply.assert_called_once_with(pair, ha_mock)
+    _assert_applied_with(mock_apply, pair, ha_mock)

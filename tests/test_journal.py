@@ -156,3 +156,93 @@ async def test_read_and_write_config_reject_unknown_contexts(ha):
         await read_config(ha, "dashboardz", "x")
     with pytest.raises(ValueError, match="Unknown config context"):
         await write_config(ha, "dashboardz", "x", {})
+
+
+# ---------------------------------------------------------------------------
+# Recording clients (used by the migrate wizards and fix-device)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def recording(ha, tmp_path):
+    from tests.fake_ha import add_removal_support
+    from zigporter.journal import RecordingHAClient
+
+    add_removal_support(ha)
+    journal = _journal(ha, tmp_path)
+    return RecordingHAClient(ha, journal), journal
+
+
+async def test_recording_client_records_renames_and_area_changes(recording, ha):
+    client, journal = recording
+
+    await client.rename_entity_id("light.old", "light.new")
+    await client.rename_device_name("dev1", "Renamed")
+    await client.update_device_area("dev1", "bedroom")
+
+    assert [op.kind for op in journal.changeset.ops] == ["entity_id", "device_name", "device_area"]
+    assert ha.devices["dev1"] == {"name_by_user": "Renamed", "area_id": "bedroom"}
+
+
+async def test_recording_client_marks_removals_as_irreversible(recording, ha):
+    client, journal = recording
+
+    await client.remove_device("dev1")
+    await client.remove_zha_device("00:11:22:33:44:55:66:77")
+    await client.delete_entity("sensor.other")
+
+    assert [op.kind for op in journal.changeset.ops] == ["irreversible"] * 3
+    assert "dev1" in journal.changeset.ops[0].description
+    assert "sensor.other" not in ha.entities
+
+
+async def test_recording_client_does_not_record_a_failed_removal(recording, ha):
+    client, journal = recording
+
+    async def boom(_device_id):
+        raise RuntimeError("unknown_command")
+
+    ha.remove_device = boom
+
+    with pytest.raises(RuntimeError):
+        await client.remove_device("dev1")
+
+    assert journal.changeset.ops == []
+
+
+async def test_recording_client_passes_other_calls_through(recording, ha):
+    client, _ = recording
+
+    assert await client.get_z2m_config_entry_id() == "z2m-entry"
+    assert client.inner is ha
+
+
+async def test_recording_z2m_client_records_rename_and_removal(ha, tmp_path):
+    from zigporter.journal import RecordingZ2MClient
+
+    class Z2M(FakeZ2M):
+        async def remove_device(self, friendly_name, force=True):
+            self.names.remove(friendly_name)
+
+    z2m = Z2M()
+    z2m.names = ["old_plug", "other"]
+    journal = _journal(ha, tmp_path, z2m)
+    client = RecordingZ2MClient(z2m, journal)
+
+    await client.rename_device("old_plug", "kitchen_plug")
+    await client.remove_device("other")
+
+    assert [op.kind for op in journal.changeset.ops] == ["z2m_name", "irreversible"]
+    assert z2m.names == ["kitchen_plug"]
+
+
+async def test_a_journal_built_on_a_recording_client_does_not_record_twice(recording, ha, tmp_path):
+    """Steps that build their own journal (e.g. the post-migrate rename) write through the real
+    client; the wizard's journal must not also see those writes."""
+    client, outer = recording
+    inner = Journal(client, "rename-device", "x", tmp_path)
+
+    await inner.rename_device_name("dev1", "Inner rename")
+
+    assert len(inner.changeset.ops) == 1
+    assert outer.changeset.ops == []

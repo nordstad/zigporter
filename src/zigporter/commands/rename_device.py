@@ -13,6 +13,7 @@ from rich.table import Table
 
 from zigporter.config import load_z2m_config
 from zigporter.ha_client import HAClient, is_yaml_mode
+from zigporter.journal import Journal
 from zigporter.rename_plan import (
     CONTEXT_LABEL,
     RenamePlan,
@@ -382,15 +383,23 @@ async def execute_device_rename(
     *,
     z2m_client: Z2MClient | None = None,
     z2m_friendly_name: str | None = None,
-) -> None:
-    """Apply all changes from a device rename plan.
+    journal: Journal | None = None,
+) -> Journal:
+    """Apply all changes from a device rename plan, recording each one for undo.
 
     Renames the device, all entities in the registry, then updates each affected
     automation/script/scene/dashboard exactly once — applying all entity substitutions
     in a single pass to avoid stale-config overwrites.
     """
+    if journal is None:
+        journal = Journal(
+            ha_client,
+            "rename-device",
+            f"{device_plan.old_device_name} → {device_plan.new_device_name}",
+            z2m_client=z2m_client,
+        )
     console.print("  Renaming device in HA registry...", end=" ")
-    await ha_client.rename_device_name(device_plan.device_id, device_plan.new_device_name)
+    await journal.rename_device_name(device_plan.device_id, device_plan.new_device_name)
     console.print("[green]✓[/green]")
 
     for plan in device_plan.plans:
@@ -398,7 +407,7 @@ async def execute_device_rename(
             f"  Renaming [dim]{plan.old_entity_id}[/dim] → [cyan]{plan.new_entity_id}[/cyan]...",
             end=" ",
         )
-        await ha_client.rename_entity_id(plan.old_entity_id, plan.new_entity_id)
+        await journal.rename_entity_id(plan.old_entity_id, plan.new_entity_id)
         console.print("[green]✓[/green]")
 
     # Collect all (old, new) pairs per location, apply all substitutions once
@@ -424,7 +433,7 @@ async def execute_device_rename(
         label = CONTEXT_LABEL.get(context, context)
         console.print(f"  Updating {label} [dim]{update['name']!r}[/dim]...", end=" ")
         warning = await apply_location_update(
-            ha_client, context, item_id, update["config"], update["pairs"]
+            ha_client, context, item_id, update["config"], update["pairs"], journal
         )
         if warning:
             console.print(f"[yellow]{warning}[/yellow]")
@@ -434,7 +443,7 @@ async def execute_device_rename(
     if z2m_client and z2m_friendly_name:
         console.print("  Renaming device in Z2M...", end=" ")
         try:
-            await z2m_client.rename_device(z2m_friendly_name, device_plan.new_device_name)
+            await journal.rename_z2m_device(z2m_friendly_name, device_plan.new_device_name)
         except (RuntimeError, OSError) as exc:
             console.print(f"[yellow]⚠ skipped ({exc})[/yellow]")
         else:
@@ -449,6 +458,7 @@ async def execute_device_rename(
                     console.print("[yellow]⚠ skipped (Z2M config entry not found)[/yellow]")
             except (RuntimeError, OSError) as exc:
                 console.print(f"[yellow]⚠ skipped ({exc})[/yellow]")
+    return journal
 
 
 # ---------------------------------------------------------------------------
@@ -804,17 +814,25 @@ async def run_rename_device(
             z2m_friendly_name = None
 
     console.print()
+    journal = Journal(
+        ha_client,
+        "rename-device",
+        f"{device_plan.old_device_name} → {device_plan.new_device_name}",
+        z2m_client=z2m_client,
+    )
     await execute_device_rename(
         ha_client,
         device_plan,
         z2m_client=z2m_client,
         z2m_friendly_name=z2m_friendly_name,
+        journal=journal,
     )
     console.print(
         f"\n[green]✓[/green] Renamed device [bold]{actual_name}[/bold]"
         f" → [bold cyan]{new_name}[/bold cyan]"
         f" ([bold]{len(device_plan.plans)}[/bold] entities updated)"
     )
+    console.print(f"[dim]Recorded as {journal.changeset.id} (see: zigporter history)[/dim]")
 
     return True
 

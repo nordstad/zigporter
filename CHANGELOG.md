@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `rename-entity` records every change it makes in `~/.config/zigporter/history`, and the new `zigporter history` command lists them (`--json` for scripts). This is the first step of the undo log (#227); `undo` follows
+- `rename-entity`, `rename-device`, `fix-device` and both migrate wizards record every change they make in `~/.config/zigporter/history`, and the new `zigporter history` command lists them (`--json` for scripts). Removing a device or deleting an entity is recorded as irreversible. This is the first step of the undo log (#227); `undo` follows
 - `stale` stores your decisions in Home Assistant as device labels (`zigporter:stale`, `zigporter:ignored`, `zigporter:suppressed`), so they show in the HA UI and follow you across machines. Decisions saved in `stale.json` are written to HA once on the first interactive run; notes and first-seen times stay local (#226)
 
 

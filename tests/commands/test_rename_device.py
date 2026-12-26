@@ -159,9 +159,21 @@ async def test_build_rename_plan_from_snapshot_skips_yaml_mode(mock_ha_snapshot_
 # ---------------------------------------------------------------------------
 
 
+@pytest.fixture(autouse=True)
+def _journal_reads_the_plan_item(mocker):
+    """The journal reads each config from HA just before writing it (tested in test_journal).
+    Here the mock client has no stored configs, so hand back a stand-in for the item."""
+
+    async def read(_ha, _context, item_id):
+        return {"id": item_id}
+
+    mocker.patch("zigporter.journal.read_config", new=read)
+
+
 @pytest.fixture
 def mock_device_exec_client():
     client = MagicMock()
+    client.get_device_registry = AsyncMock(return_value=[])
     client.rename_device_name = AsyncMock(return_value=None)
     client.rename_entity_id = AsyncMock(return_value=None)
     client.update_automation = AsyncMock(return_value=None)
@@ -516,7 +528,10 @@ async def test_run_rename_device_apply_success(mocker):
             ],
         ),
     )
-    mocker.patch("zigporter.commands.rename_device.execute_device_rename", new=AsyncMock())
+    execute = mocker.patch(
+        "zigporter.commands.rename_device.execute_device_rename", new=AsyncMock()
+    )
+    con = mocker.patch("zigporter.commands.rename_device.console")
 
     from zigporter.commands.rename_device import run_rename_device
 
@@ -524,6 +539,9 @@ async def test_run_rename_device_apply_success(mocker):
         "https://ha.test", "token", True, "Kitchen Plug", "Bedroom Lamp", True
     )
     assert result is True
+    journal = execute.await_args.kwargs["journal"]
+    printed = " ".join(str(c.args[0]) for c in con.print.call_args_list if c.args)
+    assert f"Recorded as {journal.changeset.id}" in printed
 
 
 async def test_run_rename_device_device_not_found(mocker):
@@ -1194,6 +1212,7 @@ def test_display_device_plan_multiple_failed_dashboards_spacer(mocker):
 @pytest.fixture
 def mock_full_exec_client():
     client = MagicMock()
+    client.get_device_registry = AsyncMock(return_value=[])
     client.rename_device_name = AsyncMock(return_value=None)
     client.rename_entity_id = AsyncMock(return_value=None)
     client.update_automation = AsyncMock(return_value=None)
@@ -2929,3 +2948,73 @@ async def test_run_rename_device_declined_aborts(mocker):
 
     assert result is True
     mock_execute.assert_not_awaited()
+
+
+# ---------------------------------------------------------------------------
+# Undo log: rename-device records what it changes
+# ---------------------------------------------------------------------------
+
+
+async def test_execute_device_rename_records_every_change_in_order(tmp_path):
+    from tests.fake_ha import FakeHA, FakeZ2M, add_removal_support
+    from zigporter.commands.rename_device import DeviceRenamePlan, execute_device_rename
+
+    ha = FakeHA()
+    ha.entities = ["switch.kitchen_plug"]
+    ha.devices = {"dev1": {"name_by_user": "Kitchen Plug", "area_id": "kitchen"}}
+    ha.configs = {("automation", "a1"): {"alias": "A", "entity": "switch.kitchen_plug"}}
+    add_removal_support(ha)
+    z2m = FakeZ2M()
+    z2m.names = ["KitchenPlug"]
+    plan = DeviceRenamePlan(
+        device_id="dev1",
+        old_device_name="Kitchen Plug",
+        new_device_name="Window Plug",
+        plans=[
+            RenamePlan(
+                old_entity_id="switch.kitchen_plug",
+                new_entity_id="switch.window_plug",
+                locations=[
+                    RenameLocation(
+                        context="automation",
+                        name="A",
+                        item_id="a1",
+                        occurrences=1,
+                        raw_config={"id": "a1", "alias": "A", "entity": "switch.kitchen_plug"},
+                    )
+                ],
+            )
+        ],
+    )
+
+    journal = await execute_device_rename(ha, plan, z2m_client=z2m, z2m_friendly_name="KitchenPlug")
+
+    assert [op.kind for op in journal.changeset.ops] == [
+        "device_name",
+        "entity_id",
+        "config_write",
+        "z2m_name",
+    ]
+    assert journal.changeset.ops[0].before == "Kitchen Plug"
+    assert z2m.names == ["Window Plug"]
+
+
+async def test_execute_device_rename_does_not_record_a_failed_z2m_rename(tmp_path):
+    from tests.fake_ha import FakeHA, add_removal_support
+    from zigporter.commands.rename_device import DeviceRenamePlan, execute_device_rename
+
+    ha = FakeHA()
+    ha.devices = {"dev1": {"name_by_user": "Old"}}
+    add_removal_support(ha)
+
+    class BrokenZ2M:
+        async def rename_device(self, current, new):
+            raise RuntimeError("mqtt down")
+
+    plan = DeviceRenamePlan(
+        device_id="dev1", old_device_name="Old", new_device_name="New", plans=[]
+    )
+
+    journal = await execute_device_rename(ha, plan, z2m_client=BrokenZ2M(), z2m_friendly_name="Old")
+
+    assert [op.kind for op in journal.changeset.ops] == ["device_name"]

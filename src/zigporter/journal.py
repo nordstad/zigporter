@@ -73,8 +73,10 @@ class Journal:
         history_dir: Path | None = None,
         z2m_client: Any = None,
     ) -> None:
-        self._ha = ha_client
-        self._z2m = z2m_client
+        # A recording client wraps the real one; write through the real one so nothing is
+        # recorded twice when a step builds its own journal (e.g. the post-migrate rename).
+        self._ha = ha_client.inner if isinstance(ha_client, RecordingHAClient) else ha_client
+        self._z2m = z2m_client.inner if isinstance(z2m_client, RecordingZ2MClient) else z2m_client
         self._dir = history_dir or default_history_dir()
         self.changeset = Changeset(
             id=new_changeset_id(command), command=command, description=description
@@ -119,3 +121,59 @@ class Journal:
     def record_irreversible(self, description: str) -> None:
         """Note something that happened and cannot be undone (device removed, device paired)."""
         self._record(IrreversibleOp(description=description))
+
+
+class RecordingHAClient:
+    """An ``HAClient`` stand-in that records writes in a journal.
+
+    Multi-step commands (the migrate wizards, ``fix-device``) hand this to their existing
+    steps in place of the real client, so every rename and area change is recorded without
+    changing the steps. Removing a device or deleting an entity is recorded as irreversible.
+    Everything else is passed through to the real client.
+    """
+
+    def __init__(self, ha_client: HAClient, journal: Journal) -> None:
+        self.inner = ha_client
+        self._journal = journal
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.inner, name)
+
+    async def rename_entity_id(self, old: str, new: str) -> None:
+        await self._journal.rename_entity_id(old, new)
+
+    async def rename_device_name(self, device_id: str, name: str) -> None:
+        await self._journal.rename_device_name(device_id, name)
+
+    async def update_device_area(self, device_id: str, area_id: str) -> None:
+        await self._journal.update_device_area(device_id, area_id)
+
+    async def remove_device(self, device_id: str) -> None:
+        await self.inner.remove_device(device_id)
+        self._journal.record_irreversible(f"Removed device {device_id} from the registry")
+
+    async def remove_zha_device(self, ieee: str) -> None:
+        await self.inner.remove_zha_device(ieee)
+        self._journal.record_irreversible(f"Removed ZHA device {ieee}")
+
+    async def delete_entity(self, entity_id: str) -> None:
+        await self.inner.delete_entity(entity_id)
+        self._journal.record_irreversible(f"Deleted entity {entity_id}")
+
+
+class RecordingZ2MClient:
+    """A ``Z2MClient`` stand-in that records renames and removals in a journal."""
+
+    def __init__(self, z2m_client: Any, journal: Journal) -> None:
+        self.inner = z2m_client
+        self._journal = journal
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.inner, name)
+
+    async def rename_device(self, current_name: str, new_name: str) -> None:
+        await self._journal.rename_z2m_device(current_name, new_name)
+
+    async def remove_device(self, friendly_name: str, force: bool = True) -> None:
+        await self.inner.remove_device(friendly_name, force)
+        self._journal.record_irreversible(f"Removed {friendly_name} from Zigbee2MQTT")
