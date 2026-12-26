@@ -21,6 +21,10 @@ from zigporter.utils import normalize_ieee, parse_z2m_ieee_identifier
 # Override via the Z2M_NETWORK_MAP_TIMEOUT env var (in seconds).
 _NETWORK_MAP_TIMEOUT = int(os.environ.get("Z2M_NETWORK_MAP_TIMEOUT", "600"))
 
+# Seconds to wait for the retained ``<base_topic>/bridge/devices`` message. A retained message
+# is delivered immediately on subscribe, so a longer wait only means it does not exist.
+_BRIDGE_DEVICES_TIMEOUT = 5
+
 
 class Z2MClient:
     """Zigbee2MQTT client.
@@ -74,6 +78,8 @@ class Z2MClient:
         self._z2m_frontend_token = z2m_frontend_token
         self._session_token: str | None = None
         self._ha_client_instance: Any = None
+        self._bridge_info: dict[str, dict[str, Any]] | None = None
+        self._bridge_info_failed = False
 
     # ------------------------------------------------------------------
     # Ingress HTTP path
@@ -145,15 +151,74 @@ class Z2MClient:
             self._ha_client_instance = HAClient(self._ha_url, self._ha_token, self._verify_ssl)
         return self._ha_client_instance
 
+    async def _fetch_bridge_info(
+        self, timeout: float = _BRIDGE_DEVICES_TIMEOUT
+    ) -> dict[str, dict[str, Any]]:
+        """Read ``type`` and ``power_source`` per device from Z2M's retained bridge/devices.
+
+        Returns ``{normalized_ieee: {"type": ..., "power_source": ...}}``. Raises
+        ``RuntimeError`` if the message does not arrive in time or the subscribe fails.
+        """
+        topic = f"{self._mqtt_topic}/bridge/devices"
+        async with self._ha_client()._ws_session() as ws:
+            await ws.send(json.dumps({"id": 1, "type": "mqtt/subscribe", "topic": topic}))
+            deadline = time.monotonic() + timeout
+            while True:
+                remaining = deadline - time.monotonic()
+                try:
+                    raw = await asyncio.wait_for(ws.recv(), timeout=max(remaining, 0))
+                except TimeoutError:
+                    raise RuntimeError(f"No retained message on {topic} within {timeout}s")
+                msg = json.loads(raw)
+                if msg.get("id") != 1:
+                    continue
+                if msg.get("type") == "result":
+                    if not msg.get("success"):
+                        raise RuntimeError(f"mqtt/subscribe failed: {msg}")
+                    continue
+                if msg.get("type") != "event":
+                    continue
+                try:
+                    entries = json.loads(msg["event"]["payload"])
+                except (KeyError, TypeError, json.JSONDecodeError):
+                    continue
+                if not isinstance(entries, list):
+                    continue
+                return {
+                    normalize_ieee(e["ieee_address"]): {
+                        "type": e.get("type") or "EndDevice",
+                        "power_source": e.get("power_source") or "",
+                    }
+                    for e in entries
+                    if isinstance(e, dict) and e.get("ieee_address")
+                }
+
+    async def _bridge_info_for(self, ieee_hexes: list[str]) -> dict[str, dict[str, Any]]:
+        """Cached bridge info; refetched only when a wanted device is missing from the cache.
+
+        Returns ``{}`` when the retained message is unavailable (and does not retry, so callers
+        that poll ``get_devices`` do not wait out the timeout every time).
+        """
+        wanted = {normalize_ieee(h) for h in ieee_hexes}
+        cached = self._bridge_info
+        if not self._bridge_info_failed and (cached is None or not wanted <= cached.keys()):
+            try:
+                self._bridge_info = await self._fetch_bridge_info()
+            except (RuntimeError, OSError):
+                self._bridge_info_failed = True
+        return self._bridge_info or {}
+
     async def _get_devices_via_ha(self) -> list[dict[str, Any]]:
         """Get Z2M devices from the HA device registry.
 
         Z2M registers each device with an MQTT-platform identifier of the form
         ``zigbee2mqtt_0x<ieee_hex>``.  We filter for those and reconstruct the
-        same dict shape that the Z2M REST API returns.
+        same dict shape that the Z2M REST API returns. The registry has no device
+        ``type`` or ``power_source``, so these come from Z2M's retained
+        ``bridge/devices`` message when available (otherwise ``EndDevice`` / empty).
         """
         registry = await self._ha_client().get_device_registry()
-        devices = []
+        found: list[tuple[str, dict[str, Any]]] = []
         for entry in registry:
             ieee_hex = None
             for platform, identifier in entry.get("identifiers", []):
@@ -161,22 +226,26 @@ class Z2MClient:
                     ieee_hex = parse_z2m_ieee_identifier(identifier)
                     if ieee_hex:
                         break
-            if ieee_hex is None:
-                continue
+            if ieee_hex is not None:
+                found.append((ieee_hex, entry))
 
+        bridge_info = await self._bridge_info_for([h for h, _ in found])
+        devices = []
+        for ieee_hex, entry in found:
             manufacturer = entry.get("manufacturer") or ""
             model = entry.get("model") or ""
+            info = bridge_info.get(normalize_ieee(f"0x{ieee_hex}"), {})
             devices.append(
                 {
                     "ieee_address": f"0x{ieee_hex}",
                     "friendly_name": entry.get("name_by_user")
                     or entry.get("name")
                     or f"0x{ieee_hex}",
-                    "type": "EndDevice",
+                    "type": info.get("type", "EndDevice"),
                     "manufacturer": manufacturer,
                     "model_id": model,
                     "definition": {"vendor": manufacturer, "model": model},
-                    "power_source": "",
+                    "power_source": info.get("power_source", ""),
                     "supported": True,
                 }
             )
