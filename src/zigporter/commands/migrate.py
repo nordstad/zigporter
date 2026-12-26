@@ -22,6 +22,7 @@ from zigporter.commands.rename_device import (
 )
 from zigporter.entity_matching import match_stale_entities
 from zigporter.ha_client import HAClient
+from zigporter.journal import Journal, RecordingHAClient, RecordingZ2MClient
 from zigporter.migration_state import (
     DeviceStatus,
     MigrationState,
@@ -959,6 +960,9 @@ async def run_wizard(
     z2m_client: Z2MClient,
 ) -> None:
     console.rule(f"[bold]Migrating: {device.name}[/bold]")
+    journal = Journal(ha_client, "migrate", f"{device.name}: ZHA → Z2M", z2m_client=z2m_client)
+    ha_client = RecordingHAClient(ha_client, journal)
+    z2m_client = RecordingZ2MClient(z2m_client, journal)
 
     console.print(
         f"\nThis wizard will migrate [bold]{device.name}[/bold] from ZHA to Zigbee2MQTT "
@@ -1040,6 +1044,9 @@ async def run_wizard(
         console.print("\n[yellow]Wizard interrupted. Progress saved.[/yellow]")
         mark_failed(state, device.ieee)
         save_state(state, state_path)
+    finally:
+        if journal.changeset.ops:
+            console.print(f"[dim]Recorded as {journal.changeset.id} (see: zigporter history)[/dim]")
 
 
 def migrate_command(

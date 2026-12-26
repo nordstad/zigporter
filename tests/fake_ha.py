@@ -82,3 +82,29 @@ class FakeZ2M:
 
     async def rename_device(self, current: str, new: str) -> None:
         self.names[self.names.index(current)] = new
+
+
+def add_removal_support(ha: "FakeHA") -> None:
+    """Give a FakeHA the device/entity removal and Z2M reload calls the wizards use."""
+    ha.removed: list[str] = []
+
+    async def remove_device(device_id: str) -> None:
+        ha.removed.append(device_id)
+
+    async def remove_zha_device(ieee: str) -> None:
+        ha.removed.append(ieee)
+
+    async def delete_entity(entity_id: str) -> None:
+        ha.entities.remove(entity_id)
+
+    async def get_z2m_config_entry_id() -> str:
+        return "z2m-entry"
+
+    async def reload_config_entry(entry_id: str) -> None:
+        ha.removed.append(f"reload:{entry_id}")
+
+    ha.remove_device = remove_device
+    ha.remove_zha_device = remove_zha_device
+    ha.delete_entity = delete_entity
+    ha.get_z2m_config_entry_id = get_z2m_config_entry_id
+    ha.reload_config_entry = reload_config_entry

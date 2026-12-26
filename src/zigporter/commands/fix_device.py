@@ -10,6 +10,7 @@ from rich.table import Table
 
 from zigporter.entity_matching import match_stale_entities
 from zigporter.ha_client import HAClient
+from zigporter.journal import Journal, RecordingHAClient
 from zigporter.ui import QUESTIONARY_STYLE
 from zigporter.utils import (
     device_display_name,
@@ -271,7 +272,10 @@ async def run_fix_device(
         return
 
     console.print()
-    await apply_fix(pair, ha_client)
+    journal = Journal(ha_client, "fix-device", f"{pair.name} ({pair.ieee})")
+    await apply_fix(pair, RecordingHAClient(ha_client, journal))
+    if journal.changeset.ops:
+        console.print(f"[dim]Recorded as {journal.changeset.id} (see: zigporter history)[/dim]")
     console.print("\n[green]✓ Done.[/green]  Reload the HA page to confirm the device is clean.")
 
 
