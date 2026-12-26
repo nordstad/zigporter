@@ -10,6 +10,7 @@ from rich.console import Console
 from rich.table import Table
 
 from zigporter.ha_client import HAClient
+from zigporter.journal import Journal
 from zigporter.rename_plan import (
     CONTEXT_LABEL,
     RenamePlan,
@@ -254,26 +255,31 @@ def display_plan(plan: RenamePlan) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def execute_rename(ha_client: HAClient, plan: RenamePlan) -> None:
-    """Apply all changes from the rename plan."""
+async def execute_rename(
+    ha_client: HAClient, plan: RenamePlan, journal: Journal | None = None
+) -> Journal:
+    """Apply all changes from the rename plan, recording each one for undo."""
     old = plan.old_entity_id
     new = plan.new_entity_id
+    if journal is None:
+        journal = Journal(ha_client, "rename-entity", f"{old} → {new}")
 
     for loc in plan.locations:
         if loc.context == "registry":
             console.print("  Renaming entity in HA registry...", end=" ")
-            await ha_client.rename_entity_id(old, new)
+            await journal.rename_entity_id(old, new)
             console.print("[green]✓[/green]")
         else:
             label = CONTEXT_LABEL.get(loc.context, loc.context)
             console.print(f"  Updating {label} [dim]{loc.name!r}[/dim]...", end=" ")
             warning = await apply_location_update(
-                ha_client, loc.context, loc.item_id, loc.raw_config, [(old, new)]
+                ha_client, loc.context, loc.item_id, loc.raw_config, [(old, new)], journal
             )
             if warning:
                 console.print(f"[yellow]{warning}[/yellow]")
             else:
                 console.print("[green]✓[/green]")
+    return journal
 
 
 # ---------------------------------------------------------------------------
@@ -384,11 +390,13 @@ async def run_rename(
             return True
 
     console.print()
-    await execute_rename(ha_client, plan)
+    journal = Journal(ha_client, "rename-entity", f"{old_entity_id} → {new_entity_id}")
+    await execute_rename(ha_client, plan, journal)
     console.print(
         f"\n[green]✓[/green] Renamed [bold]{old_entity_id}[/bold]"
         f" → [bold cyan]{new_entity_id}[/bold cyan]"
     )
+    console.print(f"[dim]Recorded as {journal.changeset.id} (see: zigporter history)[/dim]")
     return True
 
 
