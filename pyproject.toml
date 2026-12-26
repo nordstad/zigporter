@@ -1,7 +1,7 @@
 [project]
 name = "zigporter"
 version = "1.6.0"
-description = "CLI toolkit for Home Assistant Zigbee — migrate ZHA → Z2M, cascade-rename entities and devices."
+description = "Rename, replace and migrate Home Assistant entities and devices safely, with every reference updated and every change undoable."
 readme = "README.md"
 authors = [
     { name = "Even Nordstad", email = "even.nordstad@gmail.com" }
