@@ -1,12 +1,14 @@
 """Interactive command for identifying and managing offline/stale HA devices."""
 
 import asyncio
+import json
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import questionary
+import typer
 from rich.console import Console
 
 from zigporter.commands.inspect import build_deps, describe_dependents, fetch_all_data
@@ -29,6 +31,9 @@ console = Console()
 _STYLE = QUESTIONARY_STYLE
 
 _OFFLINE_STATES = {"unavailable", "unknown"}
+# Entities in these categories (signal strength, firmware, "last seen"...) often keep
+# reporting after the device itself is gone, so they must not mark the device as online.
+_SECONDARY_CATEGORIES = {"diagnostic", "config"}
 
 
 # ---------------------------------------------------------------------------
@@ -76,8 +81,10 @@ def _device_is_offline(
         # All entities disabled — not reliably detectable
         return False
 
+    primary = [e for e in enabled_entities if e.get("entity_category") not in _SECONDARY_CATEGORIES]
     return all(
-        state_map.get(e["entity_id"], "unknown") in _OFFLINE_STATES for e in enabled_entities
+        state_map.get(e["entity_id"], "unknown") in _OFFLINE_STATES
+        for e in primary or enabled_entities
     )
 
 
@@ -394,6 +401,45 @@ def _show_dependents(device: dict[str, Any], ha_url: str, token: str, verify_ssl
     return len(lines)
 
 
+async def _fetch_all_dependents(
+    ha_url: str, token: str, verify_ssl: bool, device_ids: list[str]
+) -> dict[str, list[str]]:
+    """Look up dependents for many devices with a single fetch of HA's configuration."""
+    all_data = await fetch_all_data(HAClient(ha_url, token, verify_ssl))
+    result: dict[str, list[str]] = {}
+    for device_id in device_ids:
+        deps = build_deps(device_id, all_data)
+        result[device_id] = describe_dependents(deps) if deps else []
+    return result
+
+
+def _emit_json(
+    offline: list[dict[str, Any]],
+    state: StaleState,
+    dependents: dict[str, list[str]] | None,
+) -> None:
+    """Print the offline devices as a JSON array on stdout."""
+    rows = []
+    for d in offline:
+        entry = state.devices.get(d["device_id"])
+        since = d.get("offline_since")
+        rows.append(
+            {
+                "device_id": d["device_id"],
+                "name": d["name"],
+                "area": d["area_name"],
+                "integration": d["integration"],
+                "status": entry.status.value if entry else StaleDeviceStatus.NEW.value,
+                "note": entry.note if entry else None,
+                "offline_since": since.isoformat() if since else None,
+                "offline_exact": bool(d.get("offline_exact", False)),
+                "entity_ids": d["entity_ids"],
+                "dependents": None if dependents is None else dependents.get(d["device_id"], []),
+            }
+        )
+    typer.echo(json.dumps(rows, indent=2))
+
+
 def _handle_remove(
     device: dict[str, Any],
     state: StaleState,
@@ -554,6 +600,56 @@ def _match_offline(device_str: str, offline: list[dict[str, Any]]) -> list[dict[
 # ---------------------------------------------------------------------------
 
 
+def _stale_json(
+    ha_url: str,
+    token: str,
+    verify_ssl: bool,
+    state_path: Path | None,
+    offline_for: str | None,
+) -> None:
+    """Non-interactive listing for scripts and agents: a JSON array on stdout."""
+    state_path = state_path or default_stale_path()
+    threshold: timedelta | None = None
+    if offline_for is not None:
+        try:
+            threshold = parse_offline_for(offline_for)
+        except ValueError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+
+    try:
+        offline = asyncio.run(_fetch_offline_devices(ha_url, token, verify_ssl))
+    except (RuntimeError, OSError) as exc:
+        typer.echo(f"Error connecting to Home Assistant: {exc}", err=True)
+        raise typer.Exit(1) from exc
+
+    state = load_stale_state(state_path)
+    for dev in offline:
+        record_first_seen(state, dev["device_id"], dev["name"])
+    current_ids = {d["device_id"] for d in offline}
+    for did in [did for did in state.devices if did not in current_ids]:
+        state.devices.pop(did)
+    save_stale_state(state, state_path)
+    for dev in offline:
+        dev["offline_since"], dev["offline_exact"] = resolve_offline_since(
+            dev.get("offline_since"),
+            dev.get("offline_exact", False),
+            state.devices[dev["device_id"]].first_seen_offline_at,
+        )
+    if threshold is not None:
+        offline, _ = filter_offline_for(offline, threshold)
+
+    dependents: dict[str, list[str]] | None = None
+    if offline:
+        try:
+            dependents = asyncio.run(
+                _fetch_all_dependents(ha_url, token, verify_ssl, [d["device_id"] for d in offline])
+            )
+        except (RuntimeError, OSError):
+            dependents = None  # reported as null: unknown, not "no references"
+    _emit_json(offline, state, dependents)
+
+
 def stale_command(
     ha_url: str,
     token: str,
@@ -563,8 +659,20 @@ def stale_command(
     action: str | None = None,
     note: str | None = None,
     offline_for: str | None = None,
+    json_output: bool = False,
 ) -> None:
     """Identify and interactively manage offline/stale HA devices."""
+    if json_output:
+        if action is not None or device is not None:
+            typer.echo("--json cannot be combined with a device or --action.", err=True)
+            raise typer.Exit(1)
+        console.quiet = True
+        try:
+            _stale_json(ha_url, token, verify_ssl, state_path, offline_for)
+        finally:
+            console.quiet = False
+        return
+
     if state_path is None:
         state_path = default_stale_path()
 

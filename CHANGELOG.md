@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `stale --json` prints offline devices (status, `offline_since`, `offline_exact`, dependents) as JSON for scripts and agents (#226)
+
+### Changed
+
+- `stale` ignores diagnostic and config entities when deciding whether a device is offline, so a device whose diagnostic entity keeps reporting is still detected (#226)
 
 ## [1.5.0] - 2026-12-25
 

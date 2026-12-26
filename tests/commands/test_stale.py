@@ -129,6 +129,52 @@ def test_device_is_offline_some_entities_online():
     assert _device_is_offline(device, entity_registry, state_map) is False
 
 
+def test_device_is_offline_ignores_live_diagnostic_entity():
+    """A diagnostic entity that keeps reporting must not hide an offline device."""
+    device = {"id": "dev-1"}
+    entity_registry = [
+        {"entity_id": "light.kitchen", "device_id": "dev-1", "disabled_by": None},
+        {
+            "entity_id": "sensor.kitchen_rssi",
+            "device_id": "dev-1",
+            "disabled_by": None,
+            "entity_category": "diagnostic",
+        },
+    ]
+    state_map = {"light.kitchen": "unavailable", "sensor.kitchen_rssi": "-70"}
+    assert _device_is_offline(device, entity_registry, state_map) is True
+
+
+def test_device_is_offline_live_primary_entity_still_online():
+    device = {"id": "dev-1"}
+    entity_registry = [
+        {"entity_id": "light.kitchen", "device_id": "dev-1", "disabled_by": None},
+        {
+            "entity_id": "sensor.kitchen_rssi",
+            "device_id": "dev-1",
+            "disabled_by": None,
+            "entity_category": "diagnostic",
+        },
+    ]
+    state_map = {"light.kitchen": "on", "sensor.kitchen_rssi": "unavailable"}
+    assert _device_is_offline(device, entity_registry, state_map) is False
+
+
+def test_device_is_offline_only_diagnostic_entities_uses_them():
+    """With no primary entities, fall back to the diagnostic ones."""
+    device = {"id": "dev-1"}
+    entity_registry = [
+        {
+            "entity_id": "sensor.a",
+            "device_id": "dev-1",
+            "disabled_by": None,
+            "entity_category": "diagnostic",
+        },
+    ]
+    assert _device_is_offline(device, entity_registry, {"sensor.a": "5"}) is False
+    assert _device_is_offline(device, entity_registry, {"sensor.a": "unavailable"}) is True
+
+
 def test_device_is_offline_all_entities_disabled():
     """Device with only disabled entities is not flagged offline."""
     device = {"id": "dev-1"}
@@ -1582,3 +1628,96 @@ def test_picker_row_and_detail_show_duration(mocker):
     printed = " ".join(str(c.args[0]) for c in con.print.call_args_list)
     assert "Offline for 9d+" in printed
     assert "at least since" in printed
+
+
+# ---------------------------------------------------------------------------
+# --json
+# ---------------------------------------------------------------------------
+
+
+def test_stale_command_json_outputs_devices_with_dependents(mocker, tmp_path, capsys):
+    import json
+
+    since = datetime.now(UTC) - timedelta(days=30)
+    mocker.patch(
+        "zigporter.commands.stale._fetch_offline_devices",
+        new=AsyncMock(return_value=[_dev("d1", "Old Bulb", since, True)]),
+    )
+    mocker.patch(
+        "zigporter.commands.stale._fetch_all_dependents",
+        new=AsyncMock(return_value={"d1": ["automation: Evening lights"]}),
+    )
+    picker = mocker.patch("questionary.select")
+
+    stale_command("url", "tok", False, state_path=tmp_path / "s.json", json_output=True)
+
+    rows = json.loads(capsys.readouterr().out)
+    assert len(rows) == 1
+    assert rows[0]["device_id"] == "d1"
+    assert rows[0]["status"] == "new"
+    assert rows[0]["offline_since"] == since.isoformat()
+    assert rows[0]["offline_exact"] is True
+    assert rows[0]["dependents"] == ["automation: Evening lights"]
+    picker.assert_not_called()
+
+
+def test_stale_command_json_respects_offline_for_and_empty_is_array(mocker, tmp_path, capsys):
+    import json
+
+    mocker.patch(
+        "zigporter.commands.stale._fetch_offline_devices",
+        new=AsyncMock(return_value=[_dev("d1", "Bulb", datetime.now(UTC), True)]),
+    )
+    deps = mocker.patch("zigporter.commands.stale._fetch_all_dependents", new=AsyncMock())
+
+    stale_command(
+        "url", "tok", False, state_path=tmp_path / "s.json", json_output=True, offline_for="14d"
+    )
+
+    assert json.loads(capsys.readouterr().out) == []
+    deps.assert_not_called()
+
+
+def test_stale_command_json_dependents_null_when_lookup_fails(mocker, tmp_path, capsys):
+    import json
+
+    mocker.patch(
+        "zigporter.commands.stale._fetch_offline_devices",
+        new=AsyncMock(return_value=[_dev("d1", "Bulb", datetime.now(UTC), True)]),
+    )
+    mocker.patch(
+        "zigporter.commands.stale._fetch_all_dependents",
+        new=AsyncMock(side_effect=RuntimeError("boom")),
+    )
+
+    stale_command("url", "tok", False, state_path=tmp_path / "s.json", json_output=True)
+
+    assert json.loads(capsys.readouterr().out)[0]["dependents"] is None
+
+
+def test_stale_command_json_rejects_action(mocker, tmp_path):
+    import typer
+
+    fetch = mocker.patch("zigporter.commands.stale._fetch_offline_devices", new=AsyncMock())
+
+    with pytest.raises(typer.Exit):
+        stale_command(
+            "url", "tok", False, state_path=tmp_path / "s.json", json_output=True, device="x"
+        )
+    fetch.assert_not_called()
+
+
+def test_stale_command_json_connection_error_exits_nonzero(mocker, tmp_path, capsys):
+    import typer
+
+    mocker.patch(
+        "zigporter.commands.stale._fetch_offline_devices",
+        new=AsyncMock(side_effect=OSError("down")),
+    )
+
+    with pytest.raises(typer.Exit):
+        stale_command("url", "tok", False, state_path=tmp_path / "s.json", json_output=True)
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "down" in captured.err

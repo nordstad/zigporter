@@ -10,7 +10,9 @@ zigporter stale
 ## How detection works
 
 A device is considered offline when **all of its enabled entities** report `unavailable`
-or `unknown`. Devices with no entities at all (ghost entries) are also included.
+or `unknown`. Diagnostic and config entities (signal strength, firmware, "last seen") are
+ignored when the device has other entities, because they often keep reporting after the device
+is gone. Devices with no entities at all (ghost entries) are also included.
 
 Two categories are automatically excluded to avoid false positives:
 
