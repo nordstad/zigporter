@@ -1,0 +1,84 @@
+"""A small in-memory stand-in for HAClient that holds state, for journal and undo tests."""
+
+import copy
+from typing import Any
+
+
+class FakeHA:
+    def __init__(self) -> None:
+        self.entities: list[str] = []
+        self.devices: dict[str, dict[str, Any]] = {}
+        self.configs: dict[tuple[str, str], dict[str, Any]] = {}
+        self.fail_writes_for: set[tuple[str, str]] = set()
+
+    def snapshot(self) -> dict[str, Any]:
+        """Everything a command can change, for before/after equality checks."""
+        return copy.deepcopy(
+            {"entities": sorted(self.entities), "devices": self.devices, "configs": self.configs}
+        )
+
+    # --- reads -----------------------------------------------------------
+    async def get_device_registry(self) -> list[dict[str, Any]]:
+        return [{"id": i, **d} for i, d in self.devices.items()]
+
+    def _list(self, context: str) -> list[dict[str, Any]]:
+        return [{"id": i, **c} for (ctx, i), c in self.configs.items() if ctx == context]
+
+    async def get_automation_configs(self) -> list[dict[str, Any]]:
+        return self._list("automation")
+
+    async def get_scripts(self) -> list[dict[str, Any]]:
+        return self._list("script")
+
+    async def get_scenes(self) -> list[dict[str, Any]]:
+        return self._list("scene")
+
+    async def get_config_entries(self) -> list[dict[str, Any]]:
+        return [
+            {"entry_id": i, "options": c}
+            for (ctx, i), c in self.configs.items()
+            if ctx == "config_entry"
+        ]
+
+    async def get_lovelace_config(self, url_path: str | None = None) -> dict[str, Any] | None:
+        return self.configs.get(("lovelace", url_path or ""))
+
+    # --- writes ----------------------------------------------------------
+    async def rename_entity_id(self, old: str, new: str) -> None:
+        self.entities[self.entities.index(old)] = new
+
+    async def rename_device_name(self, device_id: str, name: str) -> None:
+        self.devices[device_id]["name_by_user"] = name
+
+    async def update_device_area(self, device_id: str, area_id: str) -> None:
+        self.devices[device_id]["area_id"] = area_id
+
+    def _put(self, context: str, item_id: str, config: dict[str, Any]) -> None:
+        if (context, item_id) in self.fail_writes_for:
+            raise RuntimeError("read-only")
+        self.configs[(context, item_id)] = copy.deepcopy(config)
+
+    async def update_automation(self, item_id: str, config: dict[str, Any]) -> None:
+        self._put("automation", item_id, config)
+
+    async def update_script(self, item_id: str, config: dict[str, Any]) -> None:
+        self._put("script", item_id, config)
+
+    async def update_scene(self, item_id: str, config: dict[str, Any]) -> None:
+        self._put("scene", item_id, config)
+
+    async def save_lovelace_config(
+        self, config: dict[str, Any], url_path: str | None = None
+    ) -> None:
+        self._put("lovelace", url_path or "", config)
+
+    async def update_config_entry_options(self, entry_id: str, options: dict[str, Any]) -> None:
+        self._put("config_entry", entry_id, options)
+
+
+class FakeZ2M:
+    def __init__(self) -> None:
+        self.names: list[str] = []
+
+    async def rename_device(self, current: str, new: str) -> None:
+        self.names[self.names.index(current)] = new
