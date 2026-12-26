@@ -9,8 +9,24 @@
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="https://pepy.tech/projects/zigporter"><img src="https://static.pepy.tech/personalized-badge/zigporter?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads" alt="PyPI Downloads"></a>
   <a href="https://github.com/nordstad/homebrew-zigporter"><img src="https://img.shields.io/badge/homebrew-tap-orange?logo=homebrew" alt="Homebrew"></a>
-  <p>Manage your Home Assistant Zigbee network from the terminal.<br>Migrate ZHA ↔ Z2M (both directions), and cascade-rename entities and devices.</p>
+  <p>Rename, replace and migrate Home Assistant entities and devices safely.<br>Every reference in automations, scripts, scenes, dashboards and helpers is updated, and every change can be undone.</p>
 </div>
+
+## Why
+
+When an entity ID or device changes, Home Assistant does not update the automations, scripts,
+scenes, dashboards and helpers that mention it: they break, usually unnoticed until something
+fails. zigporter finds those references, shows you the plan, rewrites them in one pass, and
+records everything so `zigporter undo` can reverse it.
+
+```bash
+zigporter audit                                  # broken references right now (read-only)
+zigporter replace-device "Old plug" "New plug"   # move everything over to a replacement device
+zigporter recreate-entity-ids --area Kitchen     # rename to the IDs HA generates today
+zigporter undo                                   # reverse the latest change
+```
+
+Coming from 1.x? See [Migrating from 1.x](https://nordstad.github.io/zigporter/guide/migrating-from-1x/).
 
 ## Features
 
@@ -21,21 +37,21 @@
     <tr><th>Command</th><th>Description</th></tr>
   </thead>
   <tbody>
-    <tr><td nowrap><code>migrate</code></td><td>Interactive wizard (ZHA → Z2M): remove from ZHA → factory reset → pair with Z2M → restore names, areas, and entity IDs</td></tr>
-    <tr><td nowrap><code>migrate&nbsp;--direction&nbsp;z2m-to-zha</code></td><td>Interactive wizard (Z2M → ZHA): remove from Z2M → factory reset → pair with ZHA → restore names, areas, and entity IDs</td></tr>
-    <tr><td nowrap><code>rename&#x2011;entity</code></td><td>Rename a HA entity ID and cascade the change across automations, scripts, scenes, and all Lovelace dashboards</td></tr>
-    <tr><td nowrap><code>rename&#x2011;device</code></td><td>Rename any HA device by name and cascade the change to all its entities and references</td></tr>
     <tr><td nowrap><code>replace&#x2011;device</code></td><td>Move everything that depends on one device to another, for any integration: pairs their entities, rewrites references in automations, scripts, scenes, dashboards and helpers, and copies area, labels, names and aliases; <code>--keep-ids</code>, <code>--map</code>, <code>--json</code>; undoable</td></tr>
     <tr><td nowrap><code>recreate&#x2011;entity&#x2011;ids</code></td><td>Rename entities to the IDs HA would generate today (for a device, area or everything) and rewrite every reference, which HA's own action does not; skips renames that would collide; <code>--exclude</code>, <code>--json</code>; undoable</td></tr>
+    <tr><td nowrap><code>rename&#x2011;entity</code></td><td>Rename a HA entity ID and cascade the change across automations, scripts, scenes, and all Lovelace dashboards</td></tr>
+    <tr><td nowrap><code>rename&#x2011;device</code></td><td>Rename any HA device by name and cascade the change to all its entities and references</td></tr>
     <tr><td nowrap><code>audit</code></td><td>Find references to entities and devices that no longer exist in automations, scripts, scenes, dashboards and helpers; suggests replacements and <code>--fix</code> applies them; <code>--json</code>, <code>--fail-on-broken</code> for CI; read-only by default</td></tr>
-    <tr><td nowrap><code>check</code></td><td>Verify HA and Z2M connectivity before making changes</td></tr>
-    <tr><td nowrap><code>inspect</code></td><td>Show a device's current state across ZHA, Z2M, and the HA registry</td></tr>
-    <tr><td nowrap><code>export</code></td><td>Snapshot your ZHA device inventory to JSON</td></tr>
-    <tr><td nowrap><code>list&#x2011;z2m</code></td><td>List all devices currently paired with Zigbee2MQTT</td></tr>
-    <tr><td nowrap><code>fix&#x2011;device</code></td><td>Post-migration cleanup: remove stale ZHA device entries, delete their entities, and rename any <code>_2</code>/<code>_3</code> suffixed Z2M entities back to their original IDs</td></tr>
-    <tr><td nowrap><code>history</code></td><td>List the changes zigporter has made to Home Assistant (the undo log), newest first; <code>--json</code> for scripts</td></tr>
     <tr><td nowrap><code>undo</code></td><td>Undo a change zigporter made to Home Assistant (latest by default): renames, automation, script, scene, dashboard and helper edits. Skips anything edited since; <code>--dry-run</code>, <code>--force</code></td></tr>
+    <tr><td nowrap><code>history</code></td><td>List the changes zigporter has made to Home Assistant (the undo log), newest first; <code>--json</code> for scripts</td></tr>
     <tr><td nowrap><code>stale</code></td><td>Scan all integrations for offline devices and interactively remove, annotate, ignore, or permanently suppress them</td></tr>
+    <tr><td nowrap><code>migrate</code></td><td>Interactive wizard (ZHA → Z2M): remove from ZHA → factory reset → pair with Z2M → restore names, areas, and entity IDs</td></tr>
+    <tr><td nowrap><code>migrate&nbsp;--direction&nbsp;z2m-to-zha</code></td><td>Interactive wizard (Z2M → ZHA): remove from Z2M → factory reset → pair with ZHA → restore names, areas, and entity IDs</td></tr>
+    <tr><td nowrap><code>fix&#x2011;device</code></td><td>Post-migration cleanup: remove stale ZHA device entries, delete their entities, and rename any <code>_2</code>/<code>_3</code> suffixed Z2M entities back to their original IDs</td></tr>
+    <tr><td nowrap><code>list&#x2011;z2m</code></td><td>List all devices currently paired with Zigbee2MQTT</td></tr>
+    <tr><td nowrap><code>export</code></td><td>Snapshot your ZHA device inventory to JSON</td></tr>
+    <tr><td nowrap><code>inspect</code></td><td>Show a device's current state across ZHA, Z2M, and the HA registry</td></tr>
+    <tr><td nowrap><code>check</code></td><td>Verify HA and Z2M connectivity before making changes</td></tr>
   </tbody>
 </table>
 

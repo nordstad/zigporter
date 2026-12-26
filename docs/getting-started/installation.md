@@ -4,7 +4,8 @@
 
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/)
-- Home Assistant with ZHA and Zigbee2MQTT add-on running
+- Home Assistant (any integration) for `audit`, `rename-*`, `replace-device`, `recreate-entity-ids`, `stale` and `undo`
+- ZHA and the Zigbee2MQTT add-on, only for the `migrate` wizards
 
 ## Confirmed Working
 
