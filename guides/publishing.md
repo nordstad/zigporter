@@ -129,8 +129,11 @@ gh api repos/nordstad/homebrew-zigporter/contents/Formula/zigporter.rb \
 brew upgrade nordstad/zigporter/zigporter && zigporter --version
 ```
 
-If `brew upgrade` fails, check if resource stanzas need updating:
-`brew update-python-resources nordstad/zigporter/zigporter` then push to tap main.
+The formula must contain many distinct `sha256` values (one per resource). If they are all
+identical, or `brew upgrade` fails, the resource stanzas are wrong or stale. Check whether the
+`update-homebrew-resources` job failed (it is non-blocking), then refresh by hand:
+`brew update-python-resources --ignore-main-package-cooldown nordstad/zigporter/zigporter`
+and push to tap main.
 
 ```bash
 # View recent workflow runs

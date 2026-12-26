@@ -20,16 +20,7 @@ jobs:
           INPUT_VERSION: ${{ github.event.inputs.version }}
         run: echo "version=${INPUT_VERSION#v}" >> $GITHUB_OUTPUT
 
-      - name: Get PyPI tarball sha256
-        id: pypi
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          DATA=$(curl -s "https://pypi.org/pypi/zigporter/${VERSION}/json")
-          URL=$(echo "$DATA" | python3 -c "import sys,json; d=json.load(sys.stdin); print([f['url'] for f in d['urls'] if f['url'].endswith('.tar.gz')][0])")
-          SHA=$(echo "$DATA" | python3 -c "import sys,json; d=json.load(sys.stdin); print([f['digests']['sha256'] for f in d['urls'] if f['url'].endswith('.tar.gz')][0])")
-          echo "url=${URL}" >> $GITHUB_OUTPUT
-          echo "sha256=${SHA}" >> $GITHUB_OUTPUT
+      - uses: actions/checkout@v7
 
       - name: Checkout tap repo
         uses: actions/checkout@v7
@@ -40,11 +31,8 @@ jobs:
 
       - name: Update formula
         env:
-          URL: ${{ steps.pypi.outputs.url }}
-          SHA256: ${{ steps.pypi.outputs.sha256 }}
-        run: |
-          sed -i "s|url \"https://files.pythonhosted.org/.*\"|url \"${URL}\"|" tap/Formula/zigporter.rb
-          sed -i "s|sha256 \"[a-f0-9]*\"|sha256 \"${SHA256}\"|" tap/Formula/zigporter.rb
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python3 .github/scripts/update_formula.py "$VERSION" tap/Formula/zigporter.rb
 
       - name: Commit and push to tap
         env:

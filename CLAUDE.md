@@ -145,22 +145,29 @@ brew install zigporter
 
 ### How auto-update works
 
-The `update-homebrew` job is inline in `publish.yml` (runs via `needs: publish` — no separate
-`workflow_run` workflow needed). On each tag-triggered publish it:
+Two jobs in `publish.yml` run after `publish` on each tag:
 
-1. Fetches the new tarball URL and sha256 from PyPI
-2. Checks out `nordstad/homebrew-zigporter` using `HOMEBREW_TAP_TOKEN`
-3. Patches only the `url` and top-level `sha256` lines with `sed`
-4. Commits and pushes directly to tap `main`
+1. `update-homebrew` (ubuntu): `.github/scripts/update_formula.py` fetches the new tarball
+   URL and sha256 from PyPI (with retries) and patches **only the top-level** `url`/`sha256`
+   (everything before the first `resource` block), then commits and pushes to tap `main`.
+   The script refuses to write a formula with fewer than 2 distinct sha256 values.
+2. `update-homebrew-resources` (macOS, `continue-on-error`): symlinks the tap checkout into
+   Homebrew's taps dir, runs `brew trust --tap nordstad/zigporter` and
+   `brew update-python-resources --ignore-main-package-cooldown`, and pushes any changes.
+   It is non-blocking because macOS runners can queue for a long time; if it fails and
+   `uv.lock` runtime deps changed, run the command by hand (below).
 
-**Resource stanzas are NOT updated by CI** — they are a manual step:
+Never use `sed` over the whole formula: resource blocks have the same `url`/`sha256` line
+shapes, and a global rewrite points every resource at zigporter's own tarball (this broke
+the tap in 1.5.0). After a release, check that the formula has many distinct sha256 values
+and that `brew upgrade nordstad/zigporter/zigporter` succeeds.
+
+Manual resource refresh (when the CI job failed or deps changed):
 
 ```bash
-brew update-python-resources nordstad/zigporter/zigporter
+brew update-python-resources --ignore-main-package-cooldown nordstad/zigporter/zigporter
 # then push the updated formula to nordstad/homebrew-zigporter main
 ```
-
-Run this when `uv.lock` runtime deps change. After pushing a new tag, verify the tap updated correctly and `brew upgrade nordstad/zigporter/zigporter` succeeds — the resource stanzas must be kept in sync with the installed dep versions.
 
 ### Manual rerun
 

@@ -136,8 +136,10 @@ jobs:
 
   update-homebrew:
     needs: publish
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+
       - name: Checkout tap repo
         uses: actions/checkout@v7
         with:
@@ -148,33 +150,7 @@ jobs:
       - name: Update main url/sha256
         env:
           VERSION: ${{ github.ref_name }}
-        run: |
-          python3 - <<'EOF'
-          import json, os, re, urllib.request
-
-          version = os.environ["VERSION"].lstrip("v")
-          formula = "tap/Formula/zigporter.rb"
-
-          data = json.loads(urllib.request.urlopen(
-              f"https://pypi.org/pypi/zigporter/{version}/json"
-          ).read())
-          tarball = next(f for f in data["urls"] if f["url"].endswith(".tar.gz"))
-          url, sha256 = tarball["url"], tarball["digests"]["sha256"]
-
-          text = open(formula).read()
-          # Patch only the top-level url/sha256 — stop before the first resource block
-          first_resource = text.index("\n  resource ")
-          header, rest = text[:first_resource], text[first_resource:]
-          header = re.sub(r'url "https://files\.pythonhosted\.org/[^"]+"', f'url "{url}"', header)
-          header = re.sub(r'sha256 "[0-9a-f]+"', f'sha256 "{sha256}"', header)
-          open(formula, "w").write(header + rest)
-          print(f"Updated url/sha256 for v{version}")
-          EOF
-
-      - name: Regenerate resource stanzas
-        run: |
-          brew tap nordstad/zigporter "$(pwd)/tap"
-          brew update-python-resources nordstad/zigporter/zigporter
+        run: python3 .github/scripts/update_formula.py "$VERSION" tap/Formula/zigporter.rb
 
       - name: Commit and push to tap
         run: |
@@ -183,4 +159,42 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add Formula/zigporter.rb
           git diff --cached --quiet || git commit -m "zigporter ${GITHUB_REF_NAME}"
+          git push origin main
+
+  # Regenerates resource stanzas. Non-blocking: macos runners can queue for a long time,
+  # and the tap is already installable after update-homebrew when dependencies are unchanged.
+  update-homebrew-resources:
+    needs: update-homebrew
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout tap repo
+        uses: actions/checkout@v7
+        with:
+          repository: nordstad/homebrew-zigporter
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: tap
+
+      - name: Regenerate resource stanzas
+        run: |
+          # Symlink the checkout (not `brew tap <path>`, which clones committed state and
+          # would drop the regenerated resources from this working tree).
+          tap_dir="$(brew --repository)/Library/Taps/nordstad/homebrew-zigporter"
+          mkdir -p "$(dirname "$tap_dir")"
+          ln -s "$(pwd)/tap" "$tap_dir"
+          brew trust --tap nordstad/zigporter
+          # The just-published release is newer than brew's default 24h cooldown.
+          brew update-python-resources --ignore-main-package-cooldown nordstad/zigporter/zigporter
+
+      - name: Commit and push to tap
+        run: |
+          cd tap
+          if [ "$(grep -c '^ *sha256 ' Formula/zigporter.rb)" -lt 2 ] \
+            || [ "$(grep '^ *sha256 ' Formula/zigporter.rb | sort -u | wc -l)" -lt 2 ]; then
+            echo "formula has fewer than 2 distinct sha256 values; refusing to push"; exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Formula/zigporter.rb
+          git diff --cached --quiet || git commit -m "zigporter ${GITHUB_REF_NAME}: update resource stanzas"
           git push origin main
