@@ -228,7 +228,7 @@ events).
 
 ## Home Assistant dashboard card
 
-Prefer a live map inside HA rather than a CLI export? **[zigporter-hacs](https://github.com/nordstad/zigporter-hacs)** is a HACS custom integration that renders the same radial network map as a Lovelace card — no terminal required, refreshable on demand.
+Prefer a live map inside HA rather than a CLI export? **[zigporter-ha](https://github.com/nordstad/zigporter-ha)** is a HACS custom integration that renders the same radial network map as a Lovelace card — no terminal required, refreshable on demand.
 
 ## Example — table format
 
