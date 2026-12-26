@@ -8,6 +8,7 @@ reports that the dashboard is managed in YAML mode rather than the UI storage
 backend. Use ``is_yaml_mode()`` to distinguish it from a fetch failure (``None``).
 """
 
+import asyncio
 import json
 import ssl
 from contextlib import asynccontextmanager
@@ -56,6 +57,9 @@ class HAClient:
         self._ha_url = ha_url.rstrip("/")
         self._token = token
         self._verify_ssl = verify_ssl
+        # Entity IDs of automations, scripts and scenes whose config could not be read in the
+        # last ``get_*`` call (defined in YAML, or without an ID); by kind. See #259.
+        self.unreadable: dict[str, list[str]] = {}
         self._headers = {
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",
@@ -182,7 +186,6 @@ class HAClient:
             ("entity_registry", {"type": "config/entity_registry/list"}),
             ("device_registry", {"type": "config/device_registry/list"}),
             ("area_registry", {"type": "config/area_registry/list"}),
-            ("automation_configs", {"type": "config/automation/list"}),
         ]
 
         async with self._ws_session() as ws:
@@ -191,13 +194,14 @@ class HAClient:
                 await ws.send(json.dumps({"id": cmd_id, **command}))
                 msg = json.loads(await ws.recv())
                 if not msg.get("success"):
-                    if key in ("automation_configs", "zha_devices"):
+                    if key == "zha_devices":
                         results[key] = []
                     else:
                         raise RuntimeError(f"WebSocket command '{command['type']}' failed: {msg}")
                 else:
                     results[key] = msg["result"]
 
+        results["automation_configs"] = await self.get_automation_configs()
         return results
 
     # Individual methods kept for targeted use and testability
@@ -228,26 +232,68 @@ class HAClient:
         """Fetch the full area registry."""
         return await self._ws_command({"type": "config/area_registry/list"})
 
+    async def _get_ui_configs(self, kind: str) -> list[dict[str, Any]]:
+        """Read every automation, script or scene config over REST.
+
+        The ``config/<kind>/list`` WebSocket commands do not exist, so the items are listed
+        from the states (the ``id`` attribute; for scripts the object ID) and each config is
+        read from ``/api/config/<kind>/config/<id>``. Items defined in YAML answer 404 and are
+        recorded in ``self.unreadable[kind]`` instead of being skipped silently.
+        """
+        states = [s for s in await self.get_states() if s["entity_id"].startswith(f"{kind}.")]
+        unreadable: list[str] = []
+        targets: list[tuple[str, str]] = []  # (entity_id, item_id)
+        for state in states:
+            entity_id = state["entity_id"]
+            item_id = (
+                entity_id.partition(".")[2] if kind == "script" else state["attributes"].get("id")
+            )
+            if item_id:
+                targets.append((entity_id, str(item_id)))
+            else:
+                unreadable.append(entity_id)
+
+        limit = asyncio.Semaphore(10)
+        configs: list[dict[str, Any]] = []
+
+        async with httpx.AsyncClient(headers=self._headers, verify=self._ssl_context()) as client:
+
+            async def read(entity_id: str, item_id: str) -> None:
+                async with limit:
+                    resp = await client.get(f"{self._ha_url}/api/config/{kind}/config/{item_id}")
+                if resp.status_code == 404:
+                    unreadable.append(entity_id)
+                    return
+                resp.raise_for_status()
+                config = resp.json()
+                config.setdefault("id", item_id)  # scripts have no ID inside their config
+                configs.append(config)
+
+            await asyncio.gather(*(read(e, i) for e, i in targets))
+
+        self.unreadable[kind] = sorted(unreadable)
+        return sorted(configs, key=lambda c: str(c["id"]))
+
+    async def _post_ui_config(self, kind: str, item_id: str, config: dict[str, Any]) -> None:
+        body = {k: v for k, v in config.items() if not (kind == "script" and k == "id")}
+        async with httpx.AsyncClient(headers=self._headers, verify=self._ssl_context()) as client:
+            resp = await client.post(
+                f"{self._ha_url}/api/config/{kind}/config/{item_id}", json=body
+            )
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Could not save {kind} {item_id!r}: HTTP {resp.status_code}")
+
     async def get_automation_configs(self) -> list[dict[str, Any]]:
-        """Fetch automation configurations. Returns [] if unsupported."""
-        try:
-            return await self._ws_command({"type": "config/automation/list"})
-        except RuntimeError:
-            return []
+        """Fetch the configs of all UI-managed automations (see ``unreadable`` for the rest)."""
+        return await self._get_ui_configs("automation")
 
     async def get_scripts(self) -> list[dict[str, Any]]:
-        """Fetch UI-managed script configurations. Returns [] if unsupported."""
-        try:
-            return await self._ws_command({"type": "config/script/list"})
-        except RuntimeError:
-            return []
+        """Fetch the configs of all UI-managed scripts (see ``unreadable`` for the rest)."""
+        return await self._get_ui_configs("script")
 
     async def get_scenes(self) -> list[dict[str, Any]]:
-        """Fetch scene configurations. Returns [] if unsupported."""
-        try:
-            return await self._ws_command({"type": "config/scene/list"})
-        except RuntimeError:
-            return []
+        """Fetch the configs of all UI-managed scenes (see ``unreadable`` for the rest)."""
+        return await self._get_ui_configs("scene")
 
     async def get_panels(self) -> dict[str, Any]:
         """Fetch all registered frontend panels. Returns {} if unsupported."""
@@ -455,34 +501,16 @@ class HAClient:
         await self._ws_command(cmd)
 
     async def update_automation(self, automation_id: str, config: dict[str, Any]) -> None:
-        """Update a UI-managed automation config by ID."""
-        await self._ws_command(
-            {
-                "type": "config/automation/update",
-                "automation_id": automation_id,
-                "config": config,
-            }
-        )
+        """Save a UI-managed automation config by ID."""
+        await self._post_ui_config("automation", automation_id, config)
 
     async def update_script(self, script_id: str, config: dict[str, Any]) -> None:
-        """Update a UI-managed script config by ID."""
-        await self._ws_command(
-            {
-                "type": "config/script/update",
-                "script_id": script_id,
-                "config": config,
-            }
-        )
+        """Save a UI-managed script config by its object ID."""
+        await self._post_ui_config("script", script_id, config)
 
     async def update_scene(self, scene_id: str, config: dict[str, Any]) -> None:
-        """Update a UI-managed scene config by ID."""
-        await self._ws_command(
-            {
-                "type": "config/scene/update",
-                "scene_id": scene_id,
-                "config": config,
-            }
-        )
+        """Save a UI-managed scene config by ID."""
+        await self._post_ui_config("scene", scene_id, config)
 
     async def enable_zha_permit_join(self, duration: int = 60) -> None:
         """Open ZHA network for pairing via the ``zha.permit`` service."""

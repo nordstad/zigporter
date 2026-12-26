@@ -177,3 +177,12 @@ async def test_a_long_plan_is_shortened_on_screen_but_complete_in_json(ha, capsy
 
     assert await _run(everything=True, json_output=True) is True
     assert len(json.loads(capsys.readouterr().out)["renames"]) == 60
+
+
+async def test_json_lists_what_could_not_be_scanned(ha, capsys):
+    ha.unreadable = {"automation": ["automation.yaml_one"], "script": [], "scene": []}
+
+    assert await _run(everything=True, json_output=True) is True
+
+    out = json.loads(capsys.readouterr().out)
+    assert out["not_scanned"]["automation"] == ["automation.yaml_one"]

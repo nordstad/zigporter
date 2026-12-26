@@ -34,6 +34,7 @@ class RenamePlan:
     yaml_mode_dashboard_paths: list[str | None] = field(default_factory=list)
     # Items where old_entity_id appears inside a template string (not patched automatically)
     jinja_template_names: list[tuple[str, str]] = field(default_factory=list)
+    not_scanned: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def total_occurrences(self) -> int:
@@ -120,6 +121,16 @@ class HASnapshot:
     titles: dict[str | None, str]
     lovelace_configs: list[dict[str, Any] | None]
     config_entries: list[dict[str, Any]]
+    # Entity IDs of automations, scripts and scenes that could not be read, by kind (#259)
+    not_scanned: dict[str, list[str]] = field(default_factory=dict)
+
+
+def not_scanned_note(not_scanned: dict[str, list[str]]) -> str | None:
+    """One line telling which automations, scripts and scenes were not scanned, or None."""
+    parts = [f"{len(ids)} {kind}(s)" for kind, ids in not_scanned.items() if ids]
+    if not parts:
+        return None
+    return f"Not scanned (defined in YAML or without an ID): {', '.join(parts)}"
 
 
 async def fetch_ha_snapshot(ha_client: HAClient) -> HASnapshot:
@@ -145,6 +156,7 @@ async def fetch_ha_snapshot(ha_client: HAClient) -> HASnapshot:
         titles=titles,
         lovelace_configs=lovelace_configs,
         config_entries=config_entries,
+        not_scanned={k: list(v) for k, v in ha_client.unreadable.items()},
     )
 
 
@@ -304,4 +316,5 @@ def build_rename_plan_from_snapshot(
         new_entity_id=new_entity_id,
         locations=locations,
         jinja_template_names=jinja_names,
+        not_scanned=snapshot.not_scanned,
     )

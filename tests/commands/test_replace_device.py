@@ -195,3 +195,12 @@ async def test_a_terminal_user_picks_a_partner_for_a_leftover_entity(ha, mocker)
     assert await _run(skip_unmatched=False)
 
     prompt.assert_called()
+
+
+async def test_json_lists_what_could_not_be_scanned(ha, capsys):
+    ha.unreadable = {"automation": ["automation.yaml_one"], "script": [], "scene": []}
+
+    assert await _run(skip_unmatched=True, json_output=True) is True
+
+    out = json.loads(capsys.readouterr().out)
+    assert out["not_scanned"]["automation"] == ["automation.yaml_one"]

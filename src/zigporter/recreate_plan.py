@@ -195,6 +195,7 @@ class RecreatePlan:
     rewrites: list[RecreateRewrite]
     templates: list[tuple[str, str, list[str]]]  # (context, name, entity IDs mentioned in text)
     yaml_mode_dashboard_names: list[str] = field(default_factory=list)
+    not_scanned: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def total_occurrences(self) -> int:
@@ -263,6 +264,7 @@ def build_recreate_plan(
             for p, c in zip(snapshot.url_paths, snapshot.lovelace_configs, strict=True)
             if is_yaml_mode(c)
         ],
+        not_scanned=snapshot.not_scanned,
     )
 
 

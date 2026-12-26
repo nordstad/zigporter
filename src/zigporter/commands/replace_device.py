@@ -13,7 +13,7 @@ from rich.table import Table
 from zigporter.commands.rename_device import device_display_name
 from zigporter.entity_matching import EntityInfo, ReplaceMatch, match_replacement_entities
 from zigporter.ha_client import HAClient
-from zigporter.rename_plan import CONTEXT_LABEL, fetch_ha_snapshot
+from zigporter.rename_plan import CONTEXT_LABEL, fetch_ha_snapshot, not_scanned_note
 from zigporter.replace_plan import ReplacePlan, build_replace_plan, execute_replace
 from zigporter.ui import QUESTIONARY_STYLE
 
@@ -142,6 +142,7 @@ def plan_to_dict(plan: ReplacePlan, match: ReplaceMatch) -> dict[str, Any]:
         "device_settings": plan.device_settings,
         "templates_to_review": [{"type": t, "name": n} for t, n in plan.jinja_template_names],
         "yaml_dashboards": plan.yaml_mode_dashboard_names,
+        "not_scanned": plan.not_scanned,
     }
 
 
@@ -193,6 +194,8 @@ def display_plan(plan: ReplacePlan, match: ReplaceMatch) -> None:
         console.print(
             f"  [yellow]⚠ dashboard {name!r} is stored in YAML: update it by hand[/yellow]"
         )
+    if note := not_scanned_note(plan.not_scanned):
+        console.print(f"\n  [yellow]⚠ {note}[/yellow]")
     if plan.remove_old:
         console.print(
             f"\n  [red]--remove-old[/red]: the old device {plan.old_name!r} will be removed "

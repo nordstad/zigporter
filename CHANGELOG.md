@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `stale` stores your decisions in Home Assistant as device labels (`zigporter:stale`, `zigporter:ignored`, `zigporter:suppressed`), so they show in the HA UI and follow you across machines. Decisions saved in `stale.json` are written to HA once on the first interactive run; notes and first-seen times stay local (#226)
 
 
+### Fixed
+
+- On Home Assistant 2026.12 `rename-entity`, `rename-device`, `replace-device`, `recreate-entity-ids`, `stale`, `inspect`, `export` and `undo` never saw automations, scripts or scenes: the WebSocket commands they used no longer exist, and the error was swallowed. They are now read and saved over the REST API. Items defined in YAML cannot be read; the plan commands now say how many were not scanned (`not_scanned` in `--json`) instead of skipping them silently. If you renamed entities with an earlier version, references in automations, scripts and scenes were not updated (#259)
+
 ## [1.6.0] - 2026-12-26
 
 ### Added
