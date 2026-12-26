@@ -225,16 +225,11 @@ def _configs(snapshot: HASnapshot) -> Iterator[tuple[str, str, str, dict[str, An
         yield "config_entry", name, entry["entry_id"], options
 
 
-def build_recreate_plan(
-    snapshot: HASnapshot, suggestions: dict[str, str], selected: list[str]
-) -> RecreatePlan:
-    """``suggestions`` is HA's ``current → automatic`` map; ``selected`` the entities in scope."""
-    candidates = {e: suggestions[e] for e in selected if suggestions.get(e) and suggestions[e] != e}
-    existing = {e["entity_id"] for e in snapshot.entity_registry}
-    renames, skipped = order_renames(candidates, existing)
-    mapping = dict(renames)
+def _plan_rewrites(
+    snapshot: HASnapshot, mapping: dict[str, str]
+) -> tuple[list[RecreateRewrite], list[tuple[str, str, list[str]]]]:
+    """The configs that mention a key of ``mapping``, and those that only quote it in text."""
     wanted = set(mapping)
-
     rewrites: list[RecreateRewrite] = []
     templates: list[tuple[str, str, list[str]]] = []
     for context, name, item_id, config in _configs(snapshot):
@@ -252,6 +247,32 @@ def build_recreate_plan(
             )
         if embedded:
             templates.append((context, name, sorted(embedded)))
+    return rewrites, templates
+
+
+def build_reference_fix_plan(snapshot: HASnapshot, mapping: dict[str, str]) -> RecreatePlan:
+    """Rewrite references from ``mapping`` keys to values without renaming any entity."""
+    rewrites, templates = _plan_rewrites(snapshot, mapping)
+    return RecreatePlan(
+        renames=[],
+        skipped=[],
+        unchanged=0,
+        rewrites=rewrites,
+        templates=templates,
+        not_scanned=snapshot.not_scanned,
+    )
+
+
+def build_recreate_plan(
+    snapshot: HASnapshot, suggestions: dict[str, str], selected: list[str]
+) -> RecreatePlan:
+    """``suggestions`` is HA's ``current → automatic`` map; ``selected`` the entities in scope."""
+    candidates = {e: suggestions[e] for e in selected if suggestions.get(e) and suggestions[e] != e}
+    existing = {e["entity_id"] for e in snapshot.entity_registry}
+    renames, skipped = order_renames(candidates, existing)
+    mapping = dict(renames)
+
+    rewrites, templates = _plan_rewrites(snapshot, mapping)
 
     return RecreatePlan(
         renames=renames,

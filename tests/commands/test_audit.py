@@ -6,12 +6,14 @@ import pytest
 
 from tests.fake_ha import FakeHA
 from zigporter.commands.audit import run_audit
+from zigporter.history import list_changesets
+from zigporter.undo import execute_undo, plan_undo
 
 
 @pytest.fixture
 def ha(mocker):
     fake = FakeHA()
-    fake.entities = ["light.ok", "light.off", "light.restored"]
+    fake.entities = ["light.ok", "light.off", "light.restored", "light.gone_2"]
     fake.entity_info = {"light.off": {"disabled_by": "user"}}
     fake.states = [
         {"entity_id": "light.ok", "state": "on", "attributes": {}},
@@ -82,3 +84,80 @@ async def test_warnings_fail_only_with_include_warnings(ha):
 
     assert await _run(fail_on_broken=True) == 0
     assert await _run(fail_on_broken=True, include_warnings=True) == 2
+
+
+@pytest.fixture
+def terminal(mocker):
+    mocker.patch("zigporter.commands.audit.sys.stdin.isatty", return_value=True)
+    return mocker.patch("zigporter.commands.audit._ask", side_effect=lambda _msg: True)
+
+
+async def test_json_carries_the_suggestion(ha, capsys):
+    await _run(json_output=True)
+
+    assert json.loads(capsys.readouterr().out)["findings"][0]["suggestion"] == "light.gone_2"
+
+
+async def test_fix_replaces_the_reference_with_the_suggestion(ha, terminal):
+    assert await _run(fix=True) == 0
+
+    targets = ha.configs[("automation", "a1")]["actions"][0]["target"]["entity_id"]
+    assert targets == ["light.ok", "light.gone_2"]
+
+
+async def test_fix_can_be_undone(ha, terminal, tmp_path):
+    before = ha.snapshot()
+    await _run(fix=True)
+    assert ha.snapshot() != before
+
+    changeset = list_changesets(tmp_path / "history")[0]
+    assert changeset.command == "audit"
+    steps = await plan_undo(ha, changeset)
+    result = await execute_undo(ha, changeset, steps, tmp_path / "history")
+
+    assert (result.failed, result.skipped) == (0, 0)
+    assert ha.snapshot() == before
+
+
+async def test_a_declined_suggestion_changes_nothing(ha, terminal):
+    terminal.side_effect = lambda _msg: False
+    before = ha.snapshot()
+
+    await _run(fix=True)
+
+    assert ha.snapshot() == before
+
+
+async def test_declining_the_final_confirmation_changes_nothing(ha, terminal):
+    answers = iter([True, False])
+    terminal.side_effect = lambda _msg: next(answers)
+    before = ha.snapshot()
+
+    assert await _run(fix=True) == 1
+
+    assert ha.snapshot() == before
+
+
+async def test_fix_without_a_terminal_does_nothing(ha, mocker):
+    mocker.patch("zigporter.commands.audit.sys.stdin.isatty", return_value=False)
+    before = ha.snapshot()
+
+    assert await _run(fix=True) == 1
+
+    assert ha.snapshot() == before
+
+
+async def test_fix_with_json_does_nothing(ha, terminal):
+    before = ha.snapshot()
+
+    assert await _run(fix=True, json_output=True) == 1
+
+    assert ha.snapshot() == before
+
+
+async def test_a_reference_only_quoted_in_text_is_not_offered(ha, terminal):
+    ha.configs[("automation", "a1")]["actions"] = [{"if": "{{ states('light.gone') }}"}]
+
+    await _run(fix=True)
+
+    terminal.assert_not_called()

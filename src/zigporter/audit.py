@@ -3,14 +3,18 @@
 Pure functions over data that was already fetched: nothing here talks to Home Assistant.
 """
 
+import re
 from collections import Counter
 from collections.abc import Collection
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
+from zigporter.entity_matching import match_stale_entities
 from zigporter.ha_client import is_yaml_mode
 from zigporter.references import DEVICE_ID, extract_references
 from zigporter.rename_plan import HASnapshot
+
+_NUMERIC_SUFFIX_PAT = re.compile(r"^(.+)_\d+$")
 
 MISSING = "missing"  # in no registry and no state: broken
 DISABLED = "disabled"  # the entity exists but is disabled: warning
@@ -37,6 +41,7 @@ class Finding:
     value: str
     status: str  # MISSING, DISABLED or ORPHANED
     in_template: bool = False
+    suggestion: str | None = None  # the one entity that probably replaced a missing one
 
     @property
     def broken(self) -> bool:
@@ -72,6 +77,10 @@ class AuditResult:
     findings: list[Finding]
     references_checked: int
     coverage: Coverage
+
+    @property
+    def suggestions(self) -> dict[str, str]:
+        return {f.value: f.suggestion for f in self.findings if f.suggestion}
 
     @property
     def broken(self) -> list[Finding]:
@@ -115,6 +124,29 @@ def _restored(state: dict[str, Any] | None) -> bool:
     return bool(state and state.get("attributes", {}).get("restored"))
 
 
+def suggest_replacements(missing: Collection[str], existing: Collection[str]) -> dict[str, str]:
+    """Map a missing entity ID to the one existing entity that probably replaced it.
+
+    Same rules as the stale-entity matcher (a numeric suffix added after a re-pair, an area
+    prefix), plus the reverse suffix case; a suggestion is made only when exactly one candidate exists, never a guess.
+    """
+    alive = set(existing)
+    pairs = match_stale_entities(sorted(alive), sorted(missing))
+    found = {gone: new for new, gone in pairs}
+
+    # The reverse of the numeric-suffix rule: a reference to ``x_2`` when only ``x`` exists
+    bases: dict[str, list[str]] = {}
+    for gone in sorted(set(missing) - set(found)):
+        match = _NUMERIC_SUFFIX_PAT.match(gone)
+        if match and match.group(1) in alive:
+            bases.setdefault(match.group(1), []).append(gone)
+    taken = set(found.values())
+    for base, gone_ids in bases.items():
+        if len(gone_ids) == 1 and base not in taken:
+            found[gone_ids[0]] = base
+    return found
+
+
 def audit_references(
     snapshot: HASnapshot,
     states: list[dict[str, Any]],
@@ -133,7 +165,7 @@ def audit_references(
     domains = {i.partition(".")[0] for i in (*registry, *by_state)}
 
     items, yaml_dashboards = items_from_snapshot(snapshot)
-    findings: list[Finding] = []
+    raw: list[Finding] = []
     checked = 0
     for item in items:
         for ref in extract_references(item.config, domains, service_names):
@@ -150,7 +182,7 @@ def audit_references(
             else:
                 status = MISSING
             if status:
-                findings.append(
+                raw.append(
                     Finding(
                         item.kind,
                         item.name,
@@ -162,6 +194,16 @@ def audit_references(
                         ref.in_template,
                     )
                 )
+
+    alive = {
+        e
+        for e in (*registry, *by_state)
+        if not (registry.get(e, {}).get("disabled_by") or _restored(by_state.get(e)))
+    }
+    suggestions = suggest_replacements(
+        {f.value for f in raw if f.broken and f.ref_kind != DEVICE_ID}, alive
+    )
+    findings = [replace(f, suggestion=suggestions.get(f.value)) for f in raw]
 
     coverage = Coverage(
         audited=Counter(i.kind for i in items),

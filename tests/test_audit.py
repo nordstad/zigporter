@@ -179,3 +179,78 @@ def test_coverage_names_what_could_not_be_read():
         "3 automation(s) (1 read, 2 defined in YAML, not audited)",
         "2 dashboard(s) (1 read, 1 defined in YAML, not audited)",
     ]
+
+
+def test_a_numeric_suffix_successor_is_suggested():
+    snap = snapshot(
+        entity_registry=[{"entity_id": "light.a_2"}], automations=[automation(entity_id="light.a")]
+    )
+
+    (finding,) = audit(snap).findings
+
+    assert finding.suggestion == "light.a_2"
+    assert audit(snap).suggestions == {"light.a": "light.a_2"}
+
+
+def test_an_area_prefix_successor_is_suggested():
+    snap = snapshot(
+        entity_registry=[{"entity_id": "sensor.attic_temperature"}],
+        automations=[automation(entity_id="sensor.temperature")],
+    )
+
+    assert audit(snap).findings[0].suggestion == "sensor.attic_temperature"
+
+
+def test_two_candidates_give_no_suggestion():
+    snap = snapshot(
+        entity_registry=[
+            {"entity_id": "sensor.attic_temperature"},
+            {"entity_id": "sensor.cellar_temperature"},
+        ],
+        automations=[automation(entity_id="sensor.temperature")],
+    )
+
+    assert audit(snap).findings[0].suggestion is None
+
+
+def test_a_disabled_or_orphaned_successor_is_not_suggested():
+    snap = snapshot(
+        entity_registry=[
+            {"entity_id": "light.a_2", "disabled_by": "user"},
+            {"entity_id": "light.b_2"},
+        ],
+        automations=[automation(entity_id=["light.a", "light.b"])],
+    )
+
+    result = audit(snap, states=[state("light.b_2", restored=True)])
+
+    assert result.suggestions == {}
+
+
+def test_a_suggestion_is_only_made_for_missing_references():
+    snap = snapshot(
+        entity_registry=[{"entity_id": "light.a_2"}, {"entity_id": "light.a", "disabled_by": "x"}],
+        automations=[automation(entity_id="light.a")],
+    )
+
+    (finding,) = audit(snap).findings
+
+    assert (finding.status, finding.suggestion) == (DISABLED, None)
+
+
+def test_a_reference_with_a_suffix_gets_the_base_entity_suggested():
+    snap = snapshot(
+        entity_registry=[{"entity_id": "device_tracker.phone"}],
+        automations=[automation(entity_id="device_tracker.phone_2")],
+    )
+
+    assert audit(snap).suggestions == {"device_tracker.phone_2": "device_tracker.phone"}
+
+
+def test_two_suffixed_references_to_one_base_are_not_guessed():
+    snap = snapshot(
+        entity_registry=[{"entity_id": "device_tracker.phone"}],
+        automations=[automation(entity_id=["device_tracker.phone_2", "device_tracker.phone_3"])],
+    )
+
+    assert audit(snap).suggestions == {}
