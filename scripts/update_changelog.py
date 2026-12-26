@@ -72,6 +72,10 @@ def update_changelog(
 
     content = changelog_path.read_text()
 
+    # The bump PR normally writes this section by hand; don't add a second one.
+    if re.search(rf"^## \[{re.escape(version)}\]", content, re.MULTILINE):
+        return
+
     match = re.search(r"## \[Unreleased\]", content)
     if not match:
         raise ValueError("Could not find [Unreleased] section in CHANGELOG.md")
