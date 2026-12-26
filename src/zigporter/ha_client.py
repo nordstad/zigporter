@@ -175,6 +175,13 @@ class HAClient:
             resp.raise_for_status()
             return resp.json()
 
+    async def get_service_names(self) -> set[str]:
+        """Fetch every service as ``domain.service``, so they are not mistaken for entities."""
+        async with httpx.AsyncClient(headers=self._headers, verify=self._ssl_context()) as client:
+            resp = await client.get(f"{self._ha_url}/api/services")
+            resp.raise_for_status()
+            return {f"{s['domain']}.{name}" for s in resp.json() for name in s["services"]}
+
     async def get_all_ws_data(self) -> dict[str, Any]:
         """Open a single WebSocket connection and fetch all registry + ZHA data.
 

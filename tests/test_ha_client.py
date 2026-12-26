@@ -1013,3 +1013,18 @@ async def test_get_all_ws_data_reads_automations_over_rest(client, mocker):
     assert result["automation_configs"] == [{"id": "1", "alias": "A"}]
     sent = [json.loads(c.args[0])["type"] for c in mock_ws.send.call_args_list]
     assert "config/automation/list" not in sent
+
+
+@respx.mock
+async def test_service_names_are_listed_as_domain_dot_service(client):
+    respx.get(f"{HA_URL}/api/services").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {"domain": "light", "services": {"turn_on": {}, "turn_off": {}}},
+                {"domain": "switch", "services": {"toggle": {}}},
+            ],
+        )
+    )
+
+    assert await client.get_service_names() == {"light.turn_on", "light.turn_off", "switch.toggle"}

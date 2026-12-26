@@ -701,6 +701,43 @@ def recreate_entity_ids(
 
 
 @app.command()
+def audit(
+    json_output: bool = typer.Option(False, "--json", help="Print the result as JSON."),
+    fail_on_broken: bool = typer.Option(
+        False,
+        "--fail-on-broken",
+        help="Exit with code 2 when a reference points to something that does not exist.",
+    ),
+    include_warnings: bool = typer.Option(
+        False,
+        "--include-warnings",
+        help="With --fail-on-broken: also fail on references to disabled or orphaned entities.",
+    ),
+) -> None:
+    """Find references to entities and devices that do not exist (read-only).
+
+    Looks in automations, scripts, scenes, dashboards and helpers. A reference is broken when
+    the entity is in no registry and has no state, or the device is not in the device registry.
+    References to disabled entities and to entities whose integration is gone (orphaned) are
+    listed as warnings. Unavailable entities are not reported: see `zigporter stale`.
+
+    Items defined in YAML cannot be read through Home Assistant's API; they are counted and
+    named at the end, not audited. Exit code 1 means the command failed to run.
+    """
+    from zigporter.commands.audit import audit_command
+
+    ha_url, token, verify_ssl = _get_config()
+    audit_command(
+        ha_url,
+        token,
+        verify_ssl,
+        json_output=json_output,
+        fail_on_broken=fail_on_broken,
+        include_warnings=include_warnings,
+    )
+
+
+@app.command()
 def stale(
     device: str | None = typer.Argument(
         None,
