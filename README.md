@@ -187,6 +187,11 @@ so a device that was already offline when history begins can't be dated more pre
 zigporter stale --offline-for 14d   # also accepts 12h or 2w
 ```
 
+For scripts and agents, `zigporter stale --json` prints the offline devices as a JSON array
+(status, `offline_since`, `offline_exact`, entity IDs and the automations, scripts, scenes and
+dashboards that reference each device) and exits without prompting. It accepts `--offline-for`
+but not a device or `--action`.
+
 Resolved entries (devices that came back online since your last run) are pruned from the
 state file automatically. Hub and gateway devices with active children (e.g. a Plejd
 GWY-01 whose lights are responsive) are automatically excluded to avoid false positives.

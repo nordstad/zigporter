@@ -619,6 +619,12 @@ def stale(
         "--offline-for",
         help="Only show devices known to have been offline at least this long (e.g. 12h, 14d, 2w).",
     ),
+    json_output: bool = typer.Option(
+        False,
+        "--json",
+        help="Print offline devices (with duration and dependents) as JSON and exit. "
+        "Cannot be combined with a device or --action.",
+    ),
 ) -> None:
     """Identify and manage offline/stale devices across all integrations.
 
@@ -640,6 +646,7 @@ def stale(
         action=action,
         note=note,
         offline_for=offline_for,
+        json_output=json_output,
     )
 
 
