@@ -650,6 +650,22 @@ def stale(
     )
 
 
+@app.command()
+def history(
+    json_output: bool = typer.Option(
+        False, "--json", help="Print the recorded changes as a JSON array."
+    ),
+) -> None:
+    """List the changes zigporter has made to Home Assistant, newest first.
+
+    Every rename is recorded in ~/.config/zigporter/history so it can be reviewed
+    (and, in a later release, undone).
+    """
+    from zigporter.commands.history import history_command
+
+    history_command(json_output=json_output)
+
+
 @app.command(name="fix-device")
 def fix_device(
     device: str | None = typer.Argument(

@@ -647,6 +647,7 @@ const DEMO_RENAME_ENTITY = [
   [`  Updating lovelace ${d('"Overview"')}...  ${ok('✓')}`, 400],
   [null, 200],
   [`${ok('✓')} Renamed ${bd('light.morning_light')} ${c('→')} ${c('light.bedroom_ceiling')}`, 300],
+  [d('Recorded as 20261226-141500-rename-entity (see: zigporter history)'), 300],
 ];
 
 // ── DEMO: network-map ─────────────────────────────────────────────────────────
@@ -698,9 +699,18 @@ const DEMO_SETUP = [
 ];
 
 // ── Demo registry ─────────────────────────────────────────────────────────────
+const DEMO_HISTORY = [
+  [`<span class="ps">$</span> <span class="cmd">zigporter history</span>`, 0],
+  [null, 300],
+  [`${bd('ID                             Changes  Status   What')}`, 200],
+  [`20261226-141500-rename-entity       3  applied  light.morning_light → light.bedroom_ceiling`, 150],
+  [`20261225-093000-rename-entity       1  applied  sensor.old → sensor.hallway_temp`, 150],
+];
+
 const DEMOS = [
   { key:'check',         label:'check',         desc:'Verify HA + Z2M connectivity',          script:DEMO_CHECK },
   { key:'fix',           label:'fix-device',    desc:'Clean up stale ZHA registry entries',    script:DEMO_FIX },
+  { key:'history',        label:'history',       desc:'List changes zigporter made to HA',      script:DEMO_HISTORY },
   { key:'inspect',       label:'inspect',       desc:'Show a device\'s full state',            script:DEMO_INSPECT },
   { key:'list-z2m',      label:'list-z2m',      desc:'List all Zigbee2MQTT devices',           script:DEMO_LISTZ2M },
   { key:'list-devices',  label:'list-devices',  desc:'List all HA devices across all integrations', script:DEMO_LISTDEVICES },

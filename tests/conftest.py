@@ -144,3 +144,9 @@ def automation_configs_payload() -> list[dict]:
             ],
         }
     ]
+
+
+@pytest.fixture(autouse=True)
+def _isolated_history_dir(tmp_path, monkeypatch):
+    """Journals write undo-log changesets; never let a test touch the real ~/.config."""
+    monkeypatch.setattr("zigporter.journal.default_history_dir", lambda: tmp_path / "history")

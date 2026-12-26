@@ -2,10 +2,13 @@
 
 import asyncio
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from zigporter.ha_client import HAClient, is_yaml_mode
 from zigporter.lovelace import discover_dashboards as _discover_dashboards
+
+if TYPE_CHECKING:
+    from zigporter.journal import Journal
 
 # ---------------------------------------------------------------------------
 # Data structures
@@ -151,14 +154,25 @@ async def apply_location_update(
     item_id: str,
     config: dict[str, Any],
     pairs: list[tuple[str, str]],
+    journal: "Journal | None" = None,
 ) -> str | None:
     """Apply deep_replace for all pairs and write to the correct HA API.
 
+    With a ``journal`` the write is recorded so it can be undone.
     Returns None on success, or a warning string if the write was skipped.
     """
     patched = config
     for old_id, new_id in pairs:
         patched = deep_replace(patched, old_id, new_id)
+
+    if journal is not None:
+        try:
+            await journal.write_config(context, item_id, patched)
+        except RuntimeError:
+            if context != "lovelace":
+                raise
+            return "⚠ skipped (dashboard is read-only — update manually)"
+        return None
 
     if context == "automation":
         await ha_client.update_automation(item_id, patched)

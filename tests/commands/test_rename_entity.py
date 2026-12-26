@@ -370,7 +370,33 @@ def mock_exec_client():
     client.update_scene = AsyncMock(return_value=None)
     client.save_lovelace_config = AsyncMock(return_value=None)
     client.update_config_entry_options = AsyncMock(return_value=None)
+    # The journal reads each item from HA just before writing it; serve what the plan holds.
+    client.known = {}
+    client.get_automation_configs = AsyncMock(side_effect=lambda: _known(client, "automation"))
+    client.get_scripts = AsyncMock(side_effect=lambda: _known(client, "script"))
+    client.get_scenes = AsyncMock(side_effect=lambda: _known(client, "scene"))
+    client.get_lovelace_config = AsyncMock(
+        side_effect=lambda p=None: client.known.get(("lovelace", p or ""))
+    )
+    client.get_config_entries = AsyncMock(
+        side_effect=lambda: [
+            {"entry_id": i, "options": c}
+            for (ctx, i), c in client.known.items()
+            if ctx == "config_entry"
+        ]
+    )
     return client
+
+
+def _known(client, context):
+    return [{**c, "id": i} for (ctx, i), c in client.known.items() if ctx == context]
+
+
+async def _execute(client, plan):
+    for loc in plan.locations:
+        if loc.context != "registry":
+            client.known[(loc.context, loc.item_id)] = loc.raw_config
+    return await execute_rename(client, plan)
 
 
 async def test_execute_rename_calls_registry(mock_exec_client):
@@ -383,7 +409,7 @@ async def test_execute_rename_calls_registry(mock_exec_client):
             )
         ],
     )
-    await execute_rename(mock_exec_client, plan)
+    await _execute(mock_exec_client, plan)
     mock_exec_client.rename_entity_id.assert_called_once_with("switch.old", "switch.new")
 
 
@@ -402,7 +428,7 @@ async def test_execute_rename_patches_automation(mock_exec_client):
             )
         ],
     )
-    await execute_rename(mock_exec_client, plan)
+    await _execute(mock_exec_client, plan)
     patched = mock_exec_client.update_automation.call_args[0][1]
     assert patched["action"][0]["entity_id"] == "switch.new"
 
@@ -418,7 +444,7 @@ async def test_execute_rename_patches_script(mock_exec_client):
             )
         ],
     )
-    await execute_rename(mock_exec_client, plan)
+    await _execute(mock_exec_client, plan)
     patched = mock_exec_client.update_script.call_args[0][1]
     assert patched["sequence"][0]["entity_id"] == "switch.new"
 
@@ -434,7 +460,7 @@ async def test_execute_rename_patches_scene_key(mock_exec_client):
             )
         ],
     )
-    await execute_rename(mock_exec_client, plan)
+    await _execute(mock_exec_client, plan)
     patched = mock_exec_client.update_scene.call_args[0][1]
     assert "switch.new" in patched["entities"]
     assert "switch.old" not in patched["entities"]
@@ -451,7 +477,7 @@ async def test_execute_rename_patches_lovelace_default(mock_exec_client):
             )
         ],
     )
-    await execute_rename(mock_exec_client, plan)
+    await _execute(mock_exec_client, plan)
     patched_config, patched_url = mock_exec_client.save_lovelace_config.call_args[0]
     assert patched_config["views"][0]["cards"][0]["entities"] == ["switch.new"]
     assert patched_url is None  # "" item_id → None url_path for default dashboard
@@ -472,7 +498,7 @@ async def test_execute_rename_patches_lovelace_named(mock_exec_client):
             )
         ],
     )
-    await execute_rename(mock_exec_client, plan)
+    await _execute(mock_exec_client, plan)
     _, patched_url = mock_exec_client.save_lovelace_config.call_args[0]
     assert patched_url == "mobile"
 
@@ -510,7 +536,7 @@ async def test_execute_rename_lovelace_save_failure_warns_and_continues(mock_exe
         ],
     )
     # Must not raise
-    await execute_rename(mock_exec_client, plan)
+    await _execute(mock_exec_client, plan)
     assert any("skipped" in str(p) for p in printed)
     # Other contexts still processed
     mock_exec_client.update_automation.assert_called_once()
@@ -1108,7 +1134,7 @@ async def test_execute_rename_patches_config_entry(mock_exec_client):
             )
         ],
     )
-    await execute_rename(mock_exec_client, plan)
+    await _execute(mock_exec_client, plan)
     mock_exec_client.update_config_entry_options.assert_called_once()
     call_entry_id, call_options = mock_exec_client.update_config_entry_options.call_args[0]
     assert call_entry_id == "helper-group-1"
@@ -1431,3 +1457,108 @@ async def test_run_rename_declined_aborts(mocker):
 
     assert result is True
     mock_execute.assert_not_awaited()
+
+
+# ---------------------------------------------------------------------------
+# Undo log: rename-entity records what it changes
+# ---------------------------------------------------------------------------
+
+
+def _fake_ha_with_references():
+    from tests.fake_ha import FakeHA
+
+    ha = FakeHA()
+    ha.entities = ["switch.old", "sensor.other"]
+    ha.configs = {
+        ("automation", "a1"): {"alias": "Evening", "action": [{"entity_id": "switch.old"}]},
+        ("lovelace", ""): {"views": [{"cards": [{"entity": "switch.old"}]}]},
+    }
+    return ha
+
+
+def _plan_for(ha):
+    locations = [
+        RenameLocation(
+            context="registry", name="HA entity registry", item_id="switch.old", occurrences=1
+        )
+    ]
+    for (context, item_id), config in ha.configs.items():
+        raw = {**config, "id": item_id} if context == "automation" else config
+        locations.append(
+            RenameLocation(
+                context=context, name=item_id, item_id=item_id, occurrences=1, raw_config=raw
+            )
+        )
+    return RenamePlan("switch.old", "switch.new", locations)
+
+
+async def test_execute_rename_records_every_change_for_undo():
+    from zigporter.history import load_changeset
+
+    ha = _fake_ha_with_references()
+    original = ha.snapshot()
+
+    journal = await execute_rename(ha, _plan_for(ha))
+
+    assert "switch.new" in ha.entities
+    ops = load_changeset(journal._dir, journal.changeset.id).ops
+    assert [op.kind for op in ops] == ["entity_id", "config_write", "config_write"]
+    automation = ops[1]
+    assert automation.before == {"id": "a1", **original["configs"][("automation", "a1")]}
+    assert automation.after["action"][0]["entity_id"] == "switch.new"
+
+
+async def test_execute_rename_records_what_ha_held_not_the_plan():
+    """An item edited between the plan and the apply: undo must restore HA's version."""
+    ha = _fake_ha_with_references()
+    plan = _plan_for(ha)
+    ha.configs[("automation", "a1")] = {"alias": "Edited after the plan"}
+
+    journal = await execute_rename(ha, plan)
+
+    recorded = next(op for op in journal.changeset.ops if getattr(op, "item_id", "") == "a1")
+    assert recorded.before == {"id": "a1", "alias": "Edited after the plan"}
+
+
+async def test_execute_rename_read_only_dashboard_is_skipped_and_not_recorded():
+    ha = _fake_ha_with_references()
+    ha.fail_writes_for = {("lovelace", "")}
+
+    journal = await execute_rename(ha, _plan_for(ha))
+
+    assert [op.kind for op in journal.changeset.ops] == ["entity_id", "config_write"]
+    assert journal.changeset.ops[1].context == "automation"
+
+
+async def test_execute_rename_failing_automation_write_propagates_but_keeps_earlier_ops():
+    ha = _fake_ha_with_references()
+    ha.fail_writes_for = {("automation", "a1")}
+    journal_holder = []
+
+    from zigporter.journal import Journal
+
+    journal = Journal(ha, "rename-entity", "x")
+    journal_holder.append(journal)
+    with pytest.raises(RuntimeError, match="read-only"):
+        await execute_rename(ha, _plan_for(ha), journal)
+
+    assert [op.kind for op in journal.changeset.ops] == ["entity_id"]
+
+
+async def test_run_rename_passes_a_journal_and_reports_the_changeset(mocker):
+    mocker.patch("zigporter.commands.rename_entity.HAClient", return_value=MagicMock())
+    mocker.patch(
+        "zigporter.commands.rename_entity.build_rename_plan",
+        new=AsyncMock(return_value=MagicMock()),
+    )
+    mocker.patch("zigporter.commands.rename_entity.display_plan")
+    execute = mocker.patch("zigporter.commands.rename_entity.execute_rename", new=AsyncMock())
+    con = mocker.patch("zigporter.commands.rename_entity.console")
+
+    from zigporter.commands.rename_entity import run_rename
+
+    await run_rename("https://ha.test", "token", True, "switch.old", "switch.new", apply=True)
+
+    journal = execute.await_args.args[2]
+    printed = " ".join(str(c.args[0]) for c in con.print.call_args_list if c.args)
+    assert f"Recorded as {journal.changeset.id}" in printed
