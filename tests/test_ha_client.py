@@ -930,3 +930,15 @@ async def test_update_entity_settings_sends_only_the_given_fields(client, mocker
         "aliases": ["lamp"],
         "name": None,
     }
+
+
+async def test_get_automatic_entity_ids_sends_the_ids_and_returns_the_map(client, mocker):
+    mock_ws = _make_ws(mocker, {"light.a": "light.kitchen_a"})
+    mocker.patch("websockets.connect", return_value=mock_ws)
+
+    result = await client.get_automatic_entity_ids(["light.a"])
+
+    sent = json.loads(mock_ws.send.call_args.args[0])
+    assert sent["type"] == "config/entity_registry/get_automatic_entity_ids"
+    assert sent["entity_ids"] == ["light.a"]
+    assert result == {"light.a": "light.kitchen_a"}

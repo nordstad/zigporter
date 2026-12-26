@@ -399,6 +399,12 @@ class HAClient:
             {"type": "config/entity_registry/get", "entity_id": entity_id}
         )
 
+    async def get_automatic_entity_ids(self, entity_ids: list[str]) -> dict[str, str]:
+        """Map each entity ID to the ID HA would generate for it today (itself if unchanged)."""
+        return await self._ws_command(
+            {"type": "config/entity_registry/get_automatic_entity_ids", "entity_ids": entity_ids}
+        )
+
     async def update_entity_settings(self, entity_id: str, fields: dict[str, Any]) -> None:
         """Set user settings (``name``, ``icon``, ``aliases``, ``labels``, ``area_id``)."""
         await self._ws_command(
