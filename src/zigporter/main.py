@@ -666,6 +666,40 @@ def history(
     history_command(json_output=json_output)
 
 
+@app.command()
+def undo(
+    changeset_id: str | None = typer.Argument(
+        None,
+        help="Change to undo (an id from `zigporter history`). Default: the latest one.",
+    ),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show what would be undone and stop."),
+    force: bool = typer.Option(
+        False,
+        "--force",
+        help="Also overwrite changes that were edited in HA after zigporter made them.",
+    ),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Do not ask for confirmation."),
+) -> None:
+    """Undo a change zigporter made to Home Assistant.
+
+    Reverses the latest recorded change (or the one you name), last step first. A step
+    that was edited in HA since is skipped unless you pass --force. Removing a device or
+    deleting an entity cannot be undone.
+    """
+    from zigporter.commands.undo import undo_command
+
+    ha_url, token, verify_ssl = _get_config()
+    undo_command(
+        ha_url=ha_url,
+        token=token,
+        verify_ssl=verify_ssl,
+        changeset_id=changeset_id,
+        dry_run=dry_run,
+        force=force,
+        yes=yes,
+    )
+
+
 @app.command(name="fix-device")
 def fix_device(
     device: str | None = typer.Argument(

@@ -18,6 +18,9 @@ class FakeHA:
         )
 
     # --- reads -----------------------------------------------------------
+    async def get_entity_registry(self) -> list[dict[str, Any]]:
+        return [{"entity_id": e} for e in self.entities]
+
     async def get_device_registry(self) -> list[dict[str, Any]]:
         return [{"id": i, **d} for i, d in self.devices.items()]
 
@@ -47,10 +50,10 @@ class FakeHA:
     async def rename_entity_id(self, old: str, new: str) -> None:
         self.entities[self.entities.index(old)] = new
 
-    async def rename_device_name(self, device_id: str, name: str) -> None:
+    async def rename_device_name(self, device_id: str, name: str | None) -> None:
         self.devices[device_id]["name_by_user"] = name
 
-    async def update_device_area(self, device_id: str, area_id: str) -> None:
+    async def update_device_area(self, device_id: str, area_id: str | None) -> None:
         self.devices[device_id]["area_id"] = area_id
 
     def _put(self, context: str, item_id: str, config: dict[str, Any]) -> None:
@@ -79,6 +82,9 @@ class FakeHA:
 class FakeZ2M:
     def __init__(self) -> None:
         self.names: list[str] = []
+
+    async def get_devices(self) -> list[dict[str, Any]]:
+        return [{"friendly_name": n} for n in self.names]
 
     async def rename_device(self, current: str, new: str) -> None:
         self.names[self.names.index(current)] = new

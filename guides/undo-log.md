@@ -1,6 +1,6 @@
 # Undo log design (#227)
 
-Status: proposal. Every command that changes Home Assistant should write a
+Status: implemented (`history` and `undo` shipped; see the delivery list below). Every command that changes Home Assistant should write a
 changeset first, so `zigporter undo` can put the instance back. The other 2.0.0
 features (`replace-device`, `recreate-entity-ids`, the new `migrate`) build on it.
 

@@ -344,8 +344,8 @@ class HAClient:
         registry = await self.get_entity_registry()
         return [e for e in registry if e.get("device_id") == device_id]
 
-    async def rename_device_name(self, device_id: str, name_by_user: str) -> None:
-        """Set the user-facing name for a device in the HA device registry."""
+    async def rename_device_name(self, device_id: str, name_by_user: str | None) -> None:
+        """Set the user-facing name for a device in the HA device registry (None clears it)."""
         await self._ws_command(
             {
                 "type": "config/device_registry/update",
@@ -383,8 +383,8 @@ class HAClient:
             }
         )
 
-    async def update_device_area(self, device_id: str, area_id: str) -> None:
-        """Assign a device to an area in the HA device registry."""
+    async def update_device_area(self, device_id: str, area_id: str | None) -> None:
+        """Assign a device to an area in the HA device registry (None clears it)."""
         await self._ws_command(
             {
                 "type": "config/device_registry/update",

@@ -67,6 +67,7 @@ Data Layer      models.py (Pydantic), migration_state.py (persistent JSON)
 Every command that changes HA records its changes in `~/.config/zigporter/history/` (design:
 `guides/undo-log.md`; list with `zigporter history`). `journal.Journal` reads the current value,
 writes the change and appends to the changeset file after every operation.
+`zigporter undo` (`undo.py`) plans each reversal with a drift check, then reverses last to first.
 
 - `rename-entity` / `rename-device` pass a `Journal` to `execute_*`; `apply_location_update`
   takes an optional `journal` for config writes.
