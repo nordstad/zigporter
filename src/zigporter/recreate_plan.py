@@ -10,7 +10,8 @@ from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from typing import Any
 
-from zigporter.ha_client import is_yaml_mode
+from zigporter.ha_client import HAClient, is_yaml_mode
+from zigporter.journal import Journal
 from zigporter.rename_plan import HASnapshot
 
 
@@ -263,3 +264,39 @@ def build_recreate_plan(
             if is_yaml_mode(c)
         ],
     )
+
+
+# ---------------------------------------------------------------------------
+# Apply
+# ---------------------------------------------------------------------------
+
+
+async def execute_recreate(
+    ha_client: HAClient, plan: RecreatePlan, journal: Journal | None = None
+) -> tuple[Journal, list[str]]:
+    """Rename the entities, then rewrite each config once. Every step is journaled.
+
+    If a step fails the exception propagates; what was done is already in the changeset, so
+    ``zigporter undo`` can reverse it. Returns the journal and warnings for configs that could
+    not be written (a read-only dashboard).
+    """
+    if journal is None:
+        journal = Journal(
+            ha_client, "recreate-entity-ids", f"{len(plan.renames)} entity ID(s) recreated"
+        )
+    warnings: list[str] = []
+
+    for old_id, new_id in plan.renames:
+        await journal.rename_entity_id(old_id, new_id)
+
+    for rewrite in plan.rewrites:
+        patched = deep_replace_map(rewrite.raw_config, rewrite.mapping)
+        try:
+            await journal.write_config(rewrite.context, rewrite.item_id, patched)
+        except RuntimeError:
+            if rewrite.context != "lovelace":
+                raise
+            warnings.append(
+                f"dashboard {rewrite.name!r}: skipped (dashboard is read-only, update manually)"
+            )
+    return journal, warnings
