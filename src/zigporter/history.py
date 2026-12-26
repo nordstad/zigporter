@@ -35,6 +35,24 @@ class DeviceAreaOp(BaseModel):
     undone: bool = False
 
 
+class DeviceLabelsOp(BaseModel):
+    kind: Literal["device_labels"] = "device_labels"
+    device_id: str
+    before: list[str]
+    after: list[str]
+    undone: bool = False
+
+
+class EntitySettingsOp(BaseModel):
+    """User settings of one entity (name, icon, aliases, labels, area). Only changed keys."""
+
+    kind: Literal["entity_settings"] = "entity_settings"
+    entity_id: str
+    before: dict[str, Any]
+    after: dict[str, Any]
+    undone: bool = False
+
+
 class ConfigWriteOp(BaseModel):
     kind: Literal["config_write"] = "config_write"
     context: str  # automation, script, scene, lovelace, config_entry
@@ -59,7 +77,14 @@ class IrreversibleOp(BaseModel):
 
 
 Op = Annotated[
-    EntityIdOp | DeviceNameOp | DeviceAreaOp | ConfigWriteOp | Z2MNameOp | IrreversibleOp,
+    EntityIdOp
+    | DeviceNameOp
+    | DeviceAreaOp
+    | DeviceLabelsOp
+    | EntitySettingsOp
+    | ConfigWriteOp
+    | Z2MNameOp
+    | IrreversibleOp,
     Field(discriminator="kind"),
 ]
 

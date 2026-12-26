@@ -201,3 +201,60 @@ async def test_z2m_rename_is_skipped_when_there_is_no_z2m_connection(ha, z2m, tm
 
     assert steps[0].action == "drift"
     assert "no Zigbee2MQTT connection" in steps[0].reason
+
+
+async def _settings_and_labels(ha, tmp_path):
+    ha.entity_settings["light.old"] = {"name": "Kitchen", "aliases": ["lamp"], "labels": ["x"]}
+    ha.devices["dev1"]["labels"] = ["x"]
+    journal = Journal(ha, "replace-device", "move settings", tmp_path)
+    await journal.update_entity_settings(
+        "light.old", {"name": None, "aliases": ["lamp", "light"], "labels": ["x", "y"]}
+    )
+    await journal.set_device_labels("dev1", ["y"])
+    await journal.set_device_labels("dev2", ["y"])
+    return journal
+
+
+async def test_entity_settings_and_device_labels_round_trip(ha, tmp_path):
+    journal = await _settings_and_labels(ha, tmp_path)
+    assert ha.entity_settings["light.old"]["name"] is None
+
+    _, result = await _undo(ha, journal, tmp_path)
+
+    assert (result.undone, result.failed, result.skipped) == (3, 0, 0)
+    assert ha.devices["dev1"]["labels"] == ["x"]
+    assert ha.entity_settings["light.old"] == {
+        "name": "Kitchen",
+        "aliases": ["lamp"],
+        "labels": ["x"],
+    }
+    assert ha.devices["dev2"]["labels"] == []
+
+
+async def test_set_order_does_not_count_as_drift(ha, tmp_path):
+    journal = await _settings_and_labels(ha, tmp_path)
+    ha.entity_settings["light.old"]["labels"] = ["y", "x"]  # HA keeps sets, order is arbitrary
+
+    steps = await plan_undo(ha, journal.changeset)
+
+    assert [s.action for s in steps] == ["undo", "undo", "undo"]
+
+
+async def test_settings_changed_since_are_skipped(ha, tmp_path):
+    journal = await _settings_and_labels(ha, tmp_path)
+    ha.entity_settings["light.old"]["aliases"] = ["something else"]
+    ha.devices["dev1"]["labels"] = ["z"]
+
+    _, result = await _undo(ha, journal, tmp_path)
+
+    assert (result.undone, result.skipped) == (1, 2)
+    assert ha.entity_settings["light.old"]["aliases"] == ["something else"]
+
+
+async def test_settings_of_a_deleted_entity_are_reported_not_crashed_on(ha, tmp_path):
+    journal = await _settings_and_labels(ha, tmp_path)
+    ha.entities.remove("light.old")
+
+    steps = await plan_undo(ha, journal.changeset)
+
+    assert [s.action for s in steps] == ["undo", "undo", "drift"]

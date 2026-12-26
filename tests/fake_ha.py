@@ -9,12 +9,18 @@ class FakeHA:
         self.entities: list[str] = []
         self.devices: dict[str, dict[str, Any]] = {}
         self.configs: dict[tuple[str, str], dict[str, Any]] = {}
+        self.entity_settings: dict[str, dict[str, Any]] = {}
         self.fail_writes_for: set[tuple[str, str]] = set()
 
     def snapshot(self) -> dict[str, Any]:
         """Everything a command can change, for before/after equality checks."""
         return copy.deepcopy(
-            {"entities": sorted(self.entities), "devices": self.devices, "configs": self.configs}
+            {
+                "entities": sorted(self.entities),
+                "devices": self.devices,
+                "configs": self.configs,
+                "entity_settings": self.entity_settings,
+            }
         )
 
     # --- reads -----------------------------------------------------------
@@ -23,6 +29,11 @@ class FakeHA:
 
     async def get_device_registry(self) -> list[dict[str, Any]]:
         return [{"id": i, **d} for i, d in self.devices.items()]
+
+    async def get_entity_entry(self, entity_id: str) -> dict[str, Any]:
+        if entity_id not in self.entities:
+            raise RuntimeError("Entity not found")
+        return {"entity_id": entity_id, **self.entity_settings.get(entity_id, {})}
 
     def _list(self, context: str) -> list[dict[str, Any]]:
         return [{"id": i, **c} for (ctx, i), c in self.configs.items() if ctx == context]
@@ -55,6 +66,12 @@ class FakeHA:
 
     async def update_device_area(self, device_id: str, area_id: str | None) -> None:
         self.devices[device_id]["area_id"] = area_id
+
+    async def update_entity_settings(self, entity_id: str, fields: dict[str, Any]) -> None:
+        self.entity_settings.setdefault(entity_id, {}).update(copy.deepcopy(fields))
+
+    async def set_device_labels(self, device_id: str, label_ids: list[str]) -> None:
+        self.devices[device_id]["labels"] = list(label_ids)
 
     def _put(self, context: str, item_id: str, config: dict[str, Any]) -> None:
         if (context, item_id) in self.fail_writes_for:

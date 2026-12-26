@@ -15,8 +15,10 @@ from zigporter.history import (
     Changeset,
     ConfigWriteOp,
     DeviceAreaOp,
+    DeviceLabelsOp,
     DeviceNameOp,
     EntityIdOp,
+    EntitySettingsOp,
     IrreversibleOp,
     Op,
     Z2MNameOp,
@@ -103,6 +105,20 @@ class Journal:
         before = device.get("area_id")
         await self._ha.update_device_area(device_id, area_id)
         self._record(DeviceAreaOp(device_id=device_id, before=before, after=area_id))
+
+    async def set_device_labels(self, device_id: str, label_ids: list[str]) -> None:
+        registry = await self._ha.get_device_registry()
+        device = next((d for d in registry if d["id"] == device_id), {})
+        before = list(device.get("labels") or [])
+        await self._ha.set_device_labels(device_id, label_ids)
+        self._record(DeviceLabelsOp(device_id=device_id, before=before, after=label_ids))
+
+    async def update_entity_settings(self, entity_id: str, fields: dict[str, Any]) -> None:
+        """Change some user settings of an entity; only the given keys are recorded."""
+        entry = await self._ha.get_entity_entry(entity_id)
+        before = {key: entry.get(key) for key in fields}
+        await self._ha.update_entity_settings(entity_id, fields)
+        self._record(EntitySettingsOp(entity_id=entity_id, before=before, after=dict(fields)))
 
     async def write_config(self, context: str, item_id: str, config: dict[str, Any]) -> None:
         """Replace one config. The "before" is read from HA now, not taken from an old plan."""

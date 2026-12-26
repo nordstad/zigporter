@@ -17,8 +17,10 @@ from zigporter.history import (
     Changeset,
     ConfigWriteOp,
     DeviceAreaOp,
+    DeviceLabelsOp,
     DeviceNameOp,
     EntityIdOp,
+    EntitySettingsOp,
     IrreversibleOp,
     Op,
     Z2MNameOp,
@@ -45,11 +47,22 @@ def describe(op: Op) -> str:
         return f"device {op.device_id}: name {op.before!r} → {op.after!r}"
     if isinstance(op, DeviceAreaOp):
         return f"device {op.device_id}: area {op.before!r} → {op.after!r}"
+    if isinstance(op, DeviceLabelsOp):
+        return f"device {op.device_id}: labels {op.before} → {op.after}"
+    if isinstance(op, EntitySettingsOp):
+        return f"entity {op.entity_id}: {', '.join(op.after)} changed"
     if isinstance(op, ConfigWriteOp):
         return f"{op.context} {op.item_id or '(default)'} edited"
     if isinstance(op, Z2MNameOp):
         return f"Z2M name {op.before!r} → {op.after!r}"
     return op.description
+
+
+def _norm(value: Any) -> Any:
+    """HA keeps aliases and labels as sets and an unset name as None or empty."""
+    if isinstance(value, (list, set)):
+        return sorted(value)
+    return value or None
 
 
 async def _current_state(
@@ -70,6 +83,25 @@ async def _current_state(
         key = "name_by_user" if isinstance(op, DeviceNameOp) else "area_id"
         current = device.get(key) or None
         return current == (op.after or None), current == (op.before or None), f"{key} was changed"
+    if isinstance(op, DeviceLabelsOp):
+        if "devices" not in cache:
+            cache["devices"] = {d["id"]: d for d in await ha.get_device_registry()}
+        device = cache["devices"].get(op.device_id)
+        if device is None:
+            return False, False, "the device no longer exists"
+        current = sorted(device.get("labels") or [])
+        return current == sorted(op.after), current == sorted(op.before), "labels were changed"
+    if isinstance(op, EntitySettingsOp):
+        try:
+            entry = await ha.get_entity_entry(op.entity_id)
+        except RuntimeError:
+            return False, False, "the entity no longer exists"
+        current = {key: _norm(entry.get(key)) for key in op.after}
+        return (
+            current == {k: _norm(v) for k, v in op.after.items()},
+            current == {k: _norm(v) for k, v in op.before.items()},
+            "its settings were changed",
+        )
     if isinstance(op, ConfigWriteOp):
         current = await read_config(ha, op.context, op.item_id)
         if current is None:
@@ -112,6 +144,10 @@ async def _reverse(op: Op, ha: HAClient, z2m: Any) -> None:
         await ha.rename_device_name(op.device_id, op.before)
     elif isinstance(op, DeviceAreaOp):
         await ha.update_device_area(op.device_id, op.before)
+    elif isinstance(op, DeviceLabelsOp):
+        await ha.set_device_labels(op.device_id, op.before)
+    elif isinstance(op, EntitySettingsOp):
+        await ha.update_entity_settings(op.entity_id, op.before)
     elif isinstance(op, ConfigWriteOp):
         await write_config(ha, op.context, op.item_id, op.before)
     elif isinstance(op, Z2MNameOp):
