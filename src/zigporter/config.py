@@ -48,6 +48,15 @@ def default_stale_path() -> Path:
     return config_dir() / "stale.json"
 
 
+def default_history_dir() -> Path:
+    """Return the directory that holds undo-log changesets.
+
+    Returns:
+        ``~/.config/zigporter/history``
+    """
+    return config_dir() / "history"
+
+
 def default_z2m_export_path() -> Path:
     """Return the default path for the Z2M device export file.
 
