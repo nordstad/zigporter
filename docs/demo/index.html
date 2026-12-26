@@ -725,6 +725,33 @@ const DEMO_UNDO = [
   [`3 undone, 0 skipped, 0 failed. ${d('Status: undone')}`, 300],
 ];
 
+const DEMO_REPLACE = [
+  [`<span class="ps">$</span> <span class="cmd">zigporter replace-device "Heater plug" "Heater plug (new)"</span>`, 0],
+  [null, 400],
+  [`  ${bd('Heater plug')}  ${d('→')}  ${c('Heater plug (new)')}`, 300],
+  [null, 100],
+  [d('  Old entity                  New entity'), 100],
+  [`  switch.heater_plug     →    ${c('switch.heater_plug_new')}`, 80],
+  [`  sensor.heater_power    →    ${c('sensor.heater_plug_new_power')}`, 80],
+  [`  ${y('–')}  sensor.heater_linkquality  ${y('no partner')}`, 120],
+  [null, 200],
+  [`${c('?')} No partner found for sensor.heater_linkquality. Which new entity replaces it?  ${g('(skip: leave it out)')}`, 900],
+  [null, 200],
+  [d('  Type          Name                             Hits'), 100],
+  [`  ${d('automation')}    Heating schedule                     ${d('2')}`, 80],
+  [`  ${d('lovelace')}      Overview                             ${d('1')}`, 80],
+  [null, 80],
+  [d('  2 location(s) · 3 reference(s) to update'), 150],
+  [`  ${d('copy to device:')} name_by_user, area_id`, 100],
+  [null, 100],
+  [`  ${d("The old device 'Heater plug' is left as it is.")}`, 150],
+  [null, 200],
+  [qline('Apply these changes?', 'Yes'), 800],
+  [null, 200],
+  [`${ok('✓')} Moved 2 entity(ies) to 'Heater plug (new)'`, 300],
+  [d('Recorded as 20261226-151000-replace-device (see: zigporter history)'), 300],
+];
+
 const DEMOS = [
   { key:'check',         label:'check',         desc:'Verify HA + Z2M connectivity',          script:DEMO_CHECK },
   { key:'fix',           label:'fix-device',    desc:'Clean up stale ZHA registry entries',    script:DEMO_FIX },
@@ -737,6 +764,7 @@ const DEMOS = [
   { key:'network-map',   label:'network-map',   desc:'Visualise Zigbee mesh topology and LQI',  script:DEMO_NETMAP },
   { key:'rename',        label:'rename-device', desc:'Rename device, cascade all references',  script:DEMO_RENAME },
   { key:'rename-entity', label:'rename-entity', desc:'Rename entity ID, cascade all references',script:DEMO_RENAME_ENTITY },
+  { key:'replace-device', label:'replace-device', desc:'Move everything to a replacement device',  script:DEMO_REPLACE },
   { key:'setup',         label:'setup',         desc:'Create or update zigporter config',       script:DEMO_SETUP },
   { key:'undo',           label:'undo',          desc:'Undo a change zigporter made to HA',      script:DEMO_UNDO },
   { key:'stale',         label:'stale',         desc:'Find and manage offline devices',         script:DEMO_STALE },

@@ -12,7 +12,7 @@ zigporter undo               # undo the latest change
 
 These commands record their changes:
 
-- `rename-entity` and `rename-device`
+- `rename-entity`, `rename-device` and `replace-device`
 - `fix-device`
 - both directions of the `migrate` wizard (one record per device)
 
