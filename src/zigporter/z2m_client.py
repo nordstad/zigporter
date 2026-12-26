@@ -8,18 +8,12 @@ falls back to the HA WebSocket API for device queries and the
 
 import asyncio
 import json
-import os
 import time
 from typing import Any
 
 import httpx
 
 from zigporter.utils import normalize_ieee, parse_z2m_ieee_identifier
-
-# Seconds to wait for a Z2M network-map response before giving up.
-# Large meshes need ~10 s per router; 600 s covers ~60 routers.
-# Override via the Z2M_NETWORK_MAP_TIMEOUT env var (in seconds).
-_NETWORK_MAP_TIMEOUT = int(os.environ.get("Z2M_NETWORK_MAP_TIMEOUT", "600"))
 
 # Seconds to wait for the retained ``<base_topic>/bridge/devices`` message. A retained message
 # is delivered immediately on subscribe, so a longer wait only means it does not exist.
@@ -257,93 +251,6 @@ class Z2MClient:
             "mqtt", "publish", {"topic": topic, "payload": payload}
         )
 
-    async def _get_network_map_via_mqtt(
-        self, timeout: int = _NETWORK_MAP_TIMEOUT
-    ) -> dict[str, Any]:
-        """Fetch the Z2M network map via HA WebSocket MQTT subscribe+publish.
-
-        Used when the Z2M HTTP REST API is unavailable (Z2M 2.x removed it).
-        Opens a single HA WebSocket connection, subscribes to the response topic,
-        publishes the map request, then waits up to ``timeout`` seconds for Z2M
-        to reply (default: ``_NETWORK_MAP_TIMEOUT``).  Large meshes with many
-        routers require longer timeouts — Z2M polls each router sequentially.
-        """
-        ha = self._ha_client()
-        response_topic = f"{self._mqtt_topic}/bridge/response/networkmap"
-        request_topic = f"{self._mqtt_topic}/bridge/request/networkmap"
-
-        async with ha._ws_session() as ws:
-            # Send both commands before reading any responses so that we
-            # dispatch by id/type in a single loop.  This avoids an ordering
-            # assumption: if HA buffers an early event before the publish ACK,
-            # the sequential read approach would misinterpret it.
-
-            # 1. Subscribe to the networkmap response topic (id=1)
-            await ws.send(json.dumps({"id": 1, "type": "mqtt/subscribe", "topic": response_topic}))
-
-            # 2. Publish the network map request via call_service (id=2)
-            await ws.send(
-                json.dumps(
-                    {
-                        "id": 2,
-                        "type": "call_service",
-                        "domain": "mqtt",
-                        "service": "publish",
-                        "service_data": {
-                            "topic": request_topic,
-                            "payload": json.dumps({"type": "raw"}),
-                        },
-                    }
-                )
-            )
-
-            # 3. Process all messages: validate ACKs and wait for the Z2M response event.
-            deadline = time.monotonic() + timeout
-            while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise RuntimeError(f"Timed out after {timeout}s waiting for Z2M network map")
-                try:
-                    raw = await asyncio.wait_for(ws.recv(), timeout=remaining)
-                except TimeoutError:
-                    raise RuntimeError(f"Timed out after {timeout}s waiting for Z2M network map")
-
-                msg = json.loads(raw)
-                msg_id = msg.get("id")
-                msg_type = msg.get("type")
-
-                # Validate subscribe ACK (id=1, type=result)
-                if msg_id == 1 and msg_type == "result":
-                    if not msg.get("success"):
-                        raise RuntimeError(f"mqtt/subscribe failed: {msg}")
-                    continue
-
-                # Validate publish ACK (id=2, type=result)
-                if msg_id == 2 and msg_type == "result":
-                    if not msg.get("success"):
-                        raise RuntimeError(f"mqtt.publish call_service failed: {msg}")
-                    continue
-
-                # Network map response event arrives on subscription id=1
-                if msg_type != "event" or msg_id != 1:
-                    continue
-
-                event = msg.get("event", {})
-                payload_str = event.get("payload", "{}")
-                try:
-                    payload = json.loads(payload_str)
-                except (json.JSONDecodeError, ValueError):
-                    continue
-
-                if payload.get("status") == "ok":
-                    # Z2M wraps the data in a "value" key for raw maps
-                    data = payload.get("data", {})
-                    inner = data.get("value", data)
-                    return {"data": inner}
-
-                if payload.get("status") == "error":
-                    raise RuntimeError(f"Z2M network map error: {payload.get('error', 'unknown')}")
-
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
@@ -383,116 +290,6 @@ class Z2MClient:
                 f"{self._mqtt_topic}/bridge/request/permit_join",
                 json.dumps({"time": 0}),
             )
-
-    async def get_network_map(self, timeout: int = _NETWORK_MAP_TIMEOUT) -> dict[str, Any]:
-        """Return the raw Z2M network map (nodes + links).
-
-        When no HA URL is configured (standalone Z2M mode), connects directly
-        to the Z2M frontend WebSocket at ``<z2m_url>/api``.
-
-        Otherwise, tries the Z2M HTTP REST endpoint first. Z2M 2.x removed
-        that endpoint, so falls back to subscribing to the MQTT response topic
-        and publishing the request via HA's WebSocket ``call_service`` API.
-
-        ``timeout`` controls how long to wait for Z2M to respond via MQTT.
-        Large meshes with many routers need more time — Z2M scans each router
-        sequentially, so allow ~10 s per router.
-        """
-        if not self._ha_url:
-            return await self._get_network_map_via_z2m_ws(timeout=timeout)
-        try:
-            return await self._get("/api/networkmap?type=raw")
-        except (RuntimeError, httpx.HTTPStatusError, httpx.RequestError):
-            return await self._get_network_map_via_mqtt(timeout=timeout)
-
-    async def _get_network_map_via_z2m_ws(
-        self, timeout: int = _NETWORK_MAP_TIMEOUT
-    ) -> dict[str, Any]:
-        """Fetch Z2M network map via direct Z2M frontend WebSocket (standalone, no HA).
-
-        Connects to ws://<z2m-host>/api — Z2M's built-in frontend WebSocket.
-        Optionally authenticates via ?token=<z2m_frontend_token> if set.
-
-        Note: the Z2M frontend WS protocol uses bare topic names (e.g.
-        ``bridge/request/networkmap``), without the MQTT base-topic prefix.
-        This differs from the HA MQTT path which uses the full topic
-        (``zigbee2mqtt/bridge/request/networkmap``).
-        """
-        import ssl as _ssl
-
-        import websockets
-
-        ws_url = (
-            self._z2m_url.replace("https://", "wss://").replace("http://", "ws://").rstrip("/")
-            + "/api"
-        )
-        if self._z2m_frontend_token:
-            ws_url += f"?token={self._z2m_frontend_token}"
-
-        ssl_ctx: _ssl.SSLContext | None = None
-        if ws_url.startswith("wss://") and not self._verify_ssl:
-            ssl_ctx = _ssl.create_default_context()
-            ssl_ctx.check_hostname = False
-            ssl_ctx.verify_mode = _ssl.CERT_NONE
-
-        # Z2M frontend WS uses bare topics (no MQTT base-topic prefix).
-        response_topic = "bridge/response/networkmap"
-        request_topic = "bridge/request/networkmap"
-
-        try:
-            ws_conn = websockets.connect(ws_url, ssl=ssl_ctx)
-        except Exception as exc:
-            raise RuntimeError(
-                f"Could not connect to Z2M WebSocket at {ws_url.split('?')[0]}: {exc}"
-            ) from exc
-
-        try:
-            async with ws_conn as ws:
-                await ws.send(
-                    json.dumps(
-                        {
-                            "topic": request_topic,
-                            "payload": {"type": "raw", "routes": True},
-                        }
-                    )
-                )
-
-                deadline = time.monotonic() + timeout
-                while True:
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        raise RuntimeError(
-                            f"Timed out after {timeout}s waiting for Z2M network map"
-                        )
-                    try:
-                        raw = await asyncio.wait_for(ws.recv(), timeout=remaining)
-                    except TimeoutError:
-                        raise RuntimeError(
-                            f"Timed out after {timeout}s waiting for Z2M network map"
-                        )
-
-                    msg = json.loads(raw)
-                    if msg.get("topic") != response_topic:
-                        continue
-
-                    payload = msg.get("payload", {})
-                    if isinstance(payload, str):
-                        payload = json.loads(payload)
-
-                    if payload.get("status") == "ok":
-                        data = payload.get("data", {})
-                        return {"data": data.get("value", data)}
-
-                    if payload.get("status") == "error":
-                        raise RuntimeError(
-                            f"Z2M network map error: {payload.get('error', 'unknown')}"
-                        )
-        except (OSError, Exception) as exc:
-            if isinstance(exc, RuntimeError):
-                raise
-            raise RuntimeError(
-                f"Could not connect to Z2M WebSocket at {ws_url.split('?')[0]}: {exc}"
-            ) from exc
 
     async def remove_device(self, friendly_name: str, force: bool = True) -> None:
         """Remove a device from Z2M by friendly name (HTTP fallback -> MQTT)."""

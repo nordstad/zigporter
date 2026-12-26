@@ -207,56 +207,6 @@ gh workflow run brew-publish.yml --repo nordstad/zigporter --field version=vX.Y.
 
 `HOMEBREW_TAP_TOKEN` — fine-grained PAT scoped to `nordstad/homebrew-zigporter` with Contents R/W.
 
-## network-map SVG layout
-
-`network_map_svg.py` uses a content-aware radial layout. Key constants and their roles:
-
-| Constant | Value | Role |
-|---|---|---|
-| `MIN_RING_GAP` | 200 | Minimum px between consecutive ring **boundaries**. Must be > `nr + label_offset + LABEL_ARC` (≈196px) to prevent outer-ring node circles from overlapping inner-ring label text at 90°/270° angles. |
-| `LABEL_ARC` | 142 | `MAX_LABEL_LEN * 6 + 10` — px arc floor for label pill width. Used in `_compute_ring_radii`, `_assign_angles`, `_resolve_collisions`. |
-| `ANGULAR_PADDING` | 50 | Extra arc per device added on top of the `LABEL_ARC` floor. |
-| `COLLISION_GAP` | 100 | Minimum px gap between node circle **edges** in the collision resolver. Also used as the minimum-angle floor in `_assign_angles`. Must be large enough that a neighboring circle can't land inside the 34px label-offset zone. |
-| `COLLISION_ITERS` | 200 | Max Gauss-Seidel passes in `_resolve_collisions`. Needed for densely-packed rings where many nodes start close together. |
-
-**Key functions**: `_compute_layout()` orchestrates the full pipeline (radii → weights → angles → positions → collisions) and returns a `LayoutResult` dataclass. `render_svg()` calls `_compute_layout()` then does pure SVG drawing, delegating per-node rendering to `_draw_node()`. Input validation at the top of `_compute_layout()` catches bad topology data early.
-
-**`_compute_ring_radii` formula**: nodes sit at `(ring_radii[h-1] + ring_radii[h]) / 2` (midpoint). The formula inverts this: `ring_radii[h] = max(2 * required_node_r - prev_r + LABEL_OFFSET, prev_r + MIN_RING_GAP)` where `required_node_r = n * arc_per_device / (2π)` and `arc_per_device = max(node_diameter, LABEL_ARC) + ANGULAR_PADDING`.
-
-**Cross-ring label/node conflict**: for nodes near angle 90°/270° (east/west), labels extend horizontally into adjacent rings. `MIN_RING_GAP = 200` ensures the outer node's circle clears the inner label's full extent.
-
-## network-map LQI semantics
-
-The `network-map` command displays two distinct LQI values per device.  Understanding
-the difference is important when modifying the rendering or comparing output to Z2M.
-
-**Routing path LQI** (`lqi_map`, shown as `LQI: N` in the tree)
-: `min(parent→device, device→parent)` from the Z2M network-map scan.  Represents the
-quality of the actual link the device uses to forward traffic.  A device at depth 2
-correctly shows a high value here if it routes through a strong intermediate router,
-even though its direct coordinator link may be weak.
-
-**Direct coordinator LQI** (`coord_lqi_map`, shown as `(coord: N)` annotation)
-: LQI measured by the coordinator when receiving a direct frame from this device during
-the network scan.  Only annotated for depth > 1 devices where it is below `warn_lqi`,
-to flag poor fallback connectivity if the routing parent fails.
-Note: the Z2M device card badge (`last_linkquality`) is **not** the same value — it
-reflects the LQI of the last routing-hop router → coordinator link from the most
-recently received application message.  For mesh-routed devices (depth > 1) the two
-will diverge significantly: `coord_lqi_map` measures the direct RF path (often 0 when
-out of range), while the badge measures the final router→coordinator hop quality.
-
-**Z2M link direction convention**: in the raw network-map data, `source` = neighbor
-being measured, `target` = scanning device, `lqi` = measured **by the scanner receiving
-from the neighbor**.  So `{source: A, target: Coordinator, lqi: 29}` means the
-coordinator measured 29 when receiving from A — this is the direct coordinator LQI for
-A that ends up in `coord_lqi_map`.
-
-**Why Z2M 2.x live overlay does not work**: Z2M 2.x does not publish retained messages
-on device state topics, and HA disables the `Linkquality` diagnostic sensor entity by
-default (`"disabled_by": "integration"`).  The `get_linkquality_map()` MQTT subscriber
-returns an empty dict in practice; all LQI values come from the network-map scan.
-
 ## Demo
 
 `docs/demo/index.html` is a self-contained browser terminal emulator with hardcoded playback scripts.

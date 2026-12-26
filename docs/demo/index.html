@@ -650,28 +650,6 @@ const DEMO_RENAME_ENTITY = [
   [d('Recorded as 20261226-141500-rename-entity (see: zigporter history)'), 300],
 ];
 
-// ── DEMO: network-map ─────────────────────────────────────────────────────────
-const DEMO_NETMAP = [
-  [`<span class="ps">$</span> <span class="cmd">zigporter network-map</span>`, 0],
-  [`${d('⠸')} Fetching network map...`, 400, 1],
-  [`${d('⠼')} Fetching network map... 1s`, 900, 1],
-  [`${d('⠴')} Fetching network map... 2s`, 900, 1],
-  [`${d('⠦')} Done`, 300, 2],
-  [null, 200],
-  [`Zigbee Network Map ${d('[Z2M]')}  [8 devices: 3 routers, 5 end-devices]  ${y('2 WEAK')}`, 100],
-  [null, 100],
-  [bd('Coordinator'), 100],
-  [`├── IKEA Outlet  [router]  ${g('LQI: 212')}  hops: 1  (2 children)`, 80],
-  [`│    ├── Aqara Door Sensor  [end]  ${g('LQI: 185')}  hops: 2`, 80],
-  [`│    └── Hue Motion  [end]  ${y('LQI:  58')}  hops: 2  ${y('WEAK')}  ${y('(direct coord: 42)')}`, 80],
-  [`├── Sonoff ZBMINI  [router]  ${g('LQI: 198')}  hops: 1  (2 children)`, 80],
-  [`│    ├── Aqara Temp  [end]  ${g('LQI: 176')}  hops: 2`, 80],
-  [`│    └── Aqara Vibration  [end]  ${g('LQI: 142')}  hops: 2`, 80],
-  [`├── TRADFRI Bulb  [router]  ${g('LQI: 167')}  hops: 1`, 80],
-  [`└── Smoke Detector  [end]  ${y('LQI:  45')}  hops: 1  ${y('WEAK')}`, 80],
-  [null, 200],
-];
-
 // ── DEMO: setup ───────────────────────────────────────────────────────────────
 const DEMO_SETUP = [
   [`<span class="ps">$</span> <span class="cmd">zigporter setup</span>`, 0],
@@ -822,7 +800,6 @@ const DEMOS = [
   { key:'list-devices',  label:'list-devices',  desc:'List all HA devices across all integrations', script:DEMO_LISTDEVICES },
   { key:'migrate',         label:'migrate',                       desc:'Interactive ZHA → Z2M wizard (1 device)',  script:DEMO_MIGRATE },
   { key:'migrate-reverse', label:'migrate --direction z2m-to-zha', desc:'Interactive Z2M → ZHA wizard (1 device)',  script:DEMO_MIGRATE_REVERSE },
-  { key:'network-map',   label:'network-map',   desc:'Visualise Zigbee mesh topology and LQI',  script:DEMO_NETMAP },
   { key:'recreate-ids', label:'recreate-entity-ids', desc:'Rename entities to the IDs HA generates today', script:DEMO_RECREATE },
   { key:'rename',        label:'rename-device', desc:'Rename device, cascade all references',  script:DEMO_RENAME },
   { key:'rename-entity', label:'rename-entity', desc:'Rename entity ID, cascade all references',script:DEMO_RENAME_ENTITY },
