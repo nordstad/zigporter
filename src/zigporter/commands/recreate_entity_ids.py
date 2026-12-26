@@ -18,7 +18,7 @@ from zigporter.recreate_plan import (
     execute_recreate,
     select_entities,
 )
-from zigporter.rename_plan import CONTEXT_LABEL, fetch_ha_snapshot
+from zigporter.rename_plan import CONTEXT_LABEL, fetch_ha_snapshot, not_scanned_note
 from zigporter.ui import QUESTIONARY_STYLE
 
 console = Console()
@@ -55,6 +55,7 @@ def plan_to_dict(plan: RecreatePlan) -> dict[str, Any]:
             {"type": t, "name": n, "entities": ids} for t, n, ids in plan.templates
         ],
         "yaml_dashboards": plan.yaml_mode_dashboard_names,
+        "not_scanned": plan.not_scanned,
     }
 
 
@@ -107,6 +108,8 @@ def display_plan(plan: RecreatePlan) -> None:
         console.print(
             f"  [yellow]⚠ dashboard {name!r} is stored in YAML: update it by hand[/yellow]"
         )
+    if note := not_scanned_note(plan.not_scanned):
+        console.print(f"\n  [yellow]⚠ {note}[/yellow]")
 
 
 async def _confirm() -> bool:

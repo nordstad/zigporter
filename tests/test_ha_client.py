@@ -124,34 +124,6 @@ def _make_ws_fail(mocker):
     return mock_ws
 
 
-async def test_get_scripts_returns_list(client, mocker):
-    mock_ws = _make_ws(mocker, [{"id": "s1"}])
-    mocker.patch("websockets.connect", return_value=mock_ws)
-    result = await client.get_scripts()
-    assert result == [{"id": "s1"}]
-
-
-async def test_get_scripts_returns_empty_on_failure(client, mocker):
-    mock_ws = _make_ws_fail(mocker)
-    mocker.patch("websockets.connect", return_value=mock_ws)
-    result = await client.get_scripts()
-    assert result == []
-
-
-async def test_get_scenes_returns_list(client, mocker):
-    mock_ws = _make_ws(mocker, [{"id": "scene1"}])
-    mocker.patch("websockets.connect", return_value=mock_ws)
-    result = await client.get_scenes()
-    assert result == [{"id": "scene1"}]
-
-
-async def test_get_scenes_returns_empty_on_failure(client, mocker):
-    mock_ws = _make_ws_fail(mocker)
-    mocker.patch("websockets.connect", return_value=mock_ws)
-    result = await client.get_scenes()
-    assert result == []
-
-
 async def test_get_panels_returns_dict(client, mocker):
     mock_ws = _make_ws(mocker, {"lovelace": {"title": "Home"}})
     mocker.patch("websockets.connect", return_value=mock_ws)
@@ -260,7 +232,9 @@ async def test_call_service(client, mocker):
     assert mock_ws.send.called
 
 
+@respx.mock
 async def test_get_all_ws_data(client, mocker):
+    respx.get(f"{HA_URL}/api/states").mock(return_value=httpx.Response(200, json=[]))
     """get_all_ws_data fetches 5 commands on one connection."""
     auth_msgs = [
         json.dumps({"type": "auth_required"}),
@@ -285,27 +259,6 @@ async def test_get_all_ws_data(client, mocker):
     }
 
 
-async def test_get_all_ws_data_automation_failure_returns_empty(client, mocker):
-    """If automation_configs command fails, returns [] instead of raising."""
-    auth_msgs = [
-        json.dumps({"type": "auth_required"}),
-        json.dumps({"type": "auth_ok"}),
-    ]
-    ok_result = json.dumps({"id": 1, "type": "result", "success": True, "result": []})
-    fail_result = json.dumps(
-        {"id": 5, "type": "result", "success": False, "error": {"code": "unknown"}}
-    )
-    result_msgs = [ok_result, ok_result, ok_result, ok_result, fail_result]
-    mock_ws = mocker.AsyncMock()
-    mock_ws.recv = mocker.AsyncMock(side_effect=auth_msgs + result_msgs)
-    mock_ws.__aenter__ = mocker.AsyncMock(return_value=mock_ws)
-    mock_ws.__aexit__ = mocker.AsyncMock(return_value=False)
-    mocker.patch("websockets.connect", return_value=mock_ws)
-
-    result = await client.get_all_ws_data()
-    assert result["automation_configs"] == []
-
-
 async def test_save_lovelace_config_without_url_path(client, mocker):
     mock_ws = _make_ws(mocker, None)
     mocker.patch("websockets.connect", return_value=mock_ws)
@@ -322,33 +275,6 @@ async def test_save_lovelace_config_with_url_path(client, mocker):
     sent = json.loads(mock_ws.send.call_args_list[-1][0][0])
     assert sent["type"] == "lovelace/config/save"
     assert sent["url_path"] == "mobile"
-
-
-async def test_update_automation(client, mocker):
-    mock_ws = _make_ws(mocker, None)
-    mocker.patch("websockets.connect", return_value=mock_ws)
-    await client.update_automation("auto1", {"alias": "Test"})
-    sent = json.loads(mock_ws.send.call_args_list[-1][0][0])
-    assert sent["type"] == "config/automation/update"
-    assert sent["automation_id"] == "auto1"
-
-
-async def test_update_script(client, mocker):
-    mock_ws = _make_ws(mocker, None)
-    mocker.patch("websockets.connect", return_value=mock_ws)
-    await client.update_script("script1", {"alias": "Test"})
-    sent = json.loads(mock_ws.send.call_args_list[-1][0][0])
-    assert sent["type"] == "config/script/update"
-    assert sent["script_id"] == "script1"
-
-
-async def test_update_scene(client, mocker):
-    mock_ws = _make_ws(mocker, None)
-    mocker.patch("websockets.connect", return_value=mock_ws)
-    await client.update_scene("scene1", {"name": "Evening"})
-    sent = json.loads(mock_ws.send.call_args_list[-1][0][0])
-    assert sent["type"] == "config/scene/update"
-    assert sent["scene_id"] == "scene1"
 
 
 # ---------------------------------------------------------------------------
@@ -371,14 +297,6 @@ def test_ssl_context_verify_true():
     """Line 33: _ssl_context() returns True when verify_ssl=True."""
     c = HAClient(ha_url=HA_URL, token=TOKEN, verify_ssl=True)
     assert c._ssl_context() is True
-
-
-async def test_get_automation_configs_returns_empty_on_failure(client, mocker):
-    """Lines 73/138-139: RuntimeError → returns []."""
-    mock_ws = _make_ws_fail(mocker)
-    mocker.patch("websockets.connect", return_value=mock_ws)
-    result = await client.get_automation_configs()
-    assert result == []
 
 
 async def test_get_config_entries_returns_list(client, mocker):
@@ -502,7 +420,9 @@ async def test_rename_device_name(client, mocker):
     assert sent["name_by_user"] == "New Name"
 
 
+@respx.mock
 async def test_get_all_ws_data_zha_failure_returns_empty(client, mocker):
+    respx.get(f"{HA_URL}/api/states").mock(return_value=httpx.Response(200, json=[]))
     """zha/devices failure returns empty list instead of raising (ZHA not installed)."""
     auth_msgs = [
         json.dumps({"type": "auth_required"}),
@@ -942,3 +862,154 @@ async def test_get_automatic_entity_ids_sends_the_ids_and_returns_the_map(client
     assert sent["type"] == "config/entity_registry/get_automatic_entity_ids"
     assert sent["entity_ids"] == ["light.a"]
     assert result == {"light.a": "light.kitchen_a"}
+
+
+# --- automations, scripts and scenes go through REST (#259) -------------------------------
+
+
+def _states(*entries):
+    return httpx.Response(
+        200, json=[{"entity_id": e, "state": "on", "attributes": a} for e, a in entries]
+    )
+
+
+@respx.mock
+async def test_automations_are_listed_from_the_states_and_read_over_rest(client):
+    respx.get(f"{HA_URL}/api/states").mock(
+        return_value=_states(
+            ("automation.one", {"id": "111"}),
+            ("automation.two", {"id": "222"}),
+            ("light.kitchen", {}),
+        )
+    )
+    respx.get(f"{HA_URL}/api/config/automation/config/111").mock(
+        return_value=httpx.Response(200, json={"id": "111", "alias": "One"})
+    )
+    respx.get(f"{HA_URL}/api/config/automation/config/222").mock(
+        return_value=httpx.Response(200, json={"id": "222", "alias": "Two"})
+    )
+
+    result = await client.get_automation_configs()
+
+    assert [c["alias"] for c in result] == ["One", "Two"]
+    assert client.unreadable["automation"] == []
+
+
+@respx.mock
+async def test_unreadable_automations_are_recorded_not_skipped_silently(client):
+    respx.get(f"{HA_URL}/api/states").mock(
+        return_value=_states(
+            ("automation.ui", {"id": "1"}),
+            ("automation.yaml_with_id", {"id": "2"}),
+            ("automation.yaml_no_id", {}),
+        )
+    )
+    respx.get(f"{HA_URL}/api/config/automation/config/1").mock(
+        return_value=httpx.Response(200, json={"id": "1", "alias": "UI"})
+    )
+    respx.get(f"{HA_URL}/api/config/automation/config/2").mock(return_value=httpx.Response(404))
+
+    result = await client.get_automation_configs()
+
+    assert [c["id"] for c in result] == ["1"]
+    assert client.unreadable["automation"] == ["automation.yaml_no_id", "automation.yaml_with_id"]
+
+
+@respx.mock
+async def test_scripts_use_the_object_id_and_get_an_id_in_their_config(client):
+    respx.get(f"{HA_URL}/api/states").mock(
+        return_value=_states(("script.night", {}), ("script.yaml_one", {}))
+    )
+    respx.get(f"{HA_URL}/api/config/script/config/night").mock(
+        return_value=httpx.Response(200, json={"alias": "Night", "sequence": []})
+    )
+    respx.get(f"{HA_URL}/api/config/script/config/yaml_one").mock(return_value=httpx.Response(404))
+
+    result = await client.get_scripts()
+
+    assert result == [{"alias": "Night", "sequence": [], "id": "night"}]
+    assert client.unreadable["script"] == ["script.yaml_one"]
+
+
+@respx.mock
+async def test_scenes_are_read_over_rest(client):
+    respx.get(f"{HA_URL}/api/states").mock(
+        return_value=_states(("scene.evening", {"id": "9"}), ("scene.platform", {}))
+    )
+    respx.get(f"{HA_URL}/api/config/scene/config/9").mock(
+        return_value=httpx.Response(200, json={"id": "9", "name": "Evening"})
+    )
+
+    result = await client.get_scenes()
+
+    assert result == [{"id": "9", "name": "Evening"}]
+    assert client.unreadable["scene"] == ["scene.platform"]
+
+
+@respx.mock
+async def test_a_server_error_while_reading_is_raised_not_hidden(client):
+    respx.get(f"{HA_URL}/api/states").mock(return_value=_states(("automation.a", {"id": "1"})))
+    respx.get(f"{HA_URL}/api/config/automation/config/1").mock(return_value=httpx.Response(500))
+
+    with pytest.raises(httpx.HTTPStatusError):
+        await client.get_automation_configs()
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("method", "kind", "item_id"),
+    [
+        ("update_automation", "automation", "1"),
+        ("update_script", "script", "night"),
+        ("update_scene", "scene", "9"),
+    ],
+)
+async def test_configs_are_saved_with_a_post_to_the_rest_route(client, method, kind, item_id):
+    route = respx.post(f"{HA_URL}/api/config/{kind}/config/{item_id}").mock(
+        return_value=httpx.Response(200, json={"result": "ok"})
+    )
+
+    await getattr(client, method)(item_id, {"alias": "X"})
+
+    assert json.loads(route.calls.last.request.content) == {"alias": "X"}
+
+
+@respx.mock
+async def test_a_script_is_saved_without_the_id_added_when_reading(client):
+    route = respx.post(f"{HA_URL}/api/config/script/config/night").mock(
+        return_value=httpx.Response(200, json={"result": "ok"})
+    )
+
+    await client.update_script("night", {"alias": "Night", "sequence": [], "id": "night"})
+
+    assert json.loads(route.calls.last.request.content) == {"alias": "Night", "sequence": []}
+
+
+@respx.mock
+async def test_a_rejected_save_raises_runtime_error_so_undo_can_report_it(client):
+    respx.post(f"{HA_URL}/api/config/automation/config/1").mock(return_value=httpx.Response(400))
+
+    with pytest.raises(RuntimeError, match="HTTP 400"):
+        await client.update_automation("1", {"alias": "X"})
+
+
+@respx.mock
+async def test_get_all_ws_data_reads_automations_over_rest(client, mocker):
+    respx.get(f"{HA_URL}/api/states").mock(return_value=_states(("automation.a", {"id": "1"})))
+    respx.get(f"{HA_URL}/api/config/automation/config/1").mock(
+        return_value=httpx.Response(200, json={"id": "1", "alias": "A"})
+    )
+    messages = [json.dumps({"type": "auth_required"}), json.dumps({"type": "auth_ok"})] + [
+        json.dumps({"id": i, "type": "result", "success": True, "result": []}) for i in range(1, 5)
+    ]
+    mock_ws = mocker.AsyncMock()
+    mock_ws.recv = mocker.AsyncMock(side_effect=messages)
+    mock_ws.__aenter__ = mocker.AsyncMock(return_value=mock_ws)
+    mock_ws.__aexit__ = mocker.AsyncMock(return_value=False)
+    mocker.patch("websockets.connect", return_value=mock_ws)
+
+    result = await client.get_all_ws_data()
+
+    assert result["automation_configs"] == [{"id": "1", "alias": "A"}]
+    sent = [json.loads(c.args[0])["type"] for c in mock_ws.send.call_args_list]
+    assert "config/automation/list" not in sent

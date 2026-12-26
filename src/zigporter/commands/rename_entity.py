@@ -17,6 +17,7 @@ from zigporter.rename_plan import (
     apply_location_update,
     build_rename_plan_from_snapshot,
     fetch_ha_snapshot,
+    not_scanned_note,
 )
 from zigporter.ui import QUESTIONARY_STYLE
 
@@ -199,6 +200,9 @@ def display_plan(plan: RenamePlan) -> None:
         f"  [dim]–[/dim]  [dim]{'energy':12}[/dim]"
         f"  [dim](auto-updated by HA on entity rename)[/dim]"
     )
+
+    if note := not_scanned_note(plan.not_scanned):
+        console.print(f"\n  [yellow]⚠ {note}[/yellow]")
 
     non_registry = [loc for loc in plan.locations if loc.context != "registry"]
     total_refs = sum(loc.occurrences for loc in non_registry)

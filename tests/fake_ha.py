@@ -6,6 +6,7 @@ from typing import Any
 
 class FakeHA:
     def __init__(self) -> None:
+        self.unreadable: dict[str, list[str]] = {}
         self.entities: list[str] = []
         self.devices: dict[str, dict[str, Any]] = {}
         self.configs: dict[tuple[str, str], dict[str, Any]] = {}

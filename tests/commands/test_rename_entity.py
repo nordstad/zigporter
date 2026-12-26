@@ -1562,3 +1562,16 @@ async def test_run_rename_passes_a_journal_and_reports_the_changeset(mocker):
     journal = execute.await_args.args[2]
     printed = " ".join(str(c.args[0]) for c in con.print.call_args_list if c.args)
     assert f"Recorded as {journal.changeset.id}" in printed
+
+
+def test_display_plan_says_what_was_not_scanned(capsys):
+    plan = RenamePlan(
+        old_entity_id="light.a",
+        new_entity_id="light.b",
+        locations=[],
+        not_scanned={"automation": ["automation.x", "automation.y"], "script": [], "scene": []},
+    )
+    display_plan(plan)
+    out = capsys.readouterr().out
+    assert "Not scanned" in out
+    assert "2 automation(s)" in out

@@ -45,6 +45,7 @@ class ReplacePlan:
     new_name: str = ""
     keep_ids: bool = False  # the new entities take the old IDs instead of references moving
     remove_old: bool = False
+    not_scanned: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def total_occurrences(self) -> int:
@@ -123,6 +124,7 @@ def build_replace_plan(
         old_name=_device_name(old_device),
         new_name=_device_name(new_device),
         keep_ids=keep_ids,
+        not_scanned=snapshot.not_scanned,
         remove_old=remove_old,
     )
 
