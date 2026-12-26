@@ -194,22 +194,29 @@ def build_rename_plan_from_snapshot(
     snapshot: HASnapshot,
     old_entity_id: str,
     new_entity_id: str,
+    allow_existing_new: bool = False,
 ) -> RenamePlan:
-    """Build a RenamePlan from pre-fetched HA data."""
+    """Build a RenamePlan from pre-fetched HA data.
+
+    With ``allow_existing_new`` the new entity may already exist (replace-device points
+    references at an existing entity), and the plan has no registry step: nothing is renamed.
+    """
     existing_ids = {e["entity_id"] for e in snapshot.entity_registry}
     if old_entity_id not in existing_ids:
         raise ValueError(f"Entity '{old_entity_id}' not found in the HA entity registry.")
-    if new_entity_id in existing_ids:
+    if new_entity_id in existing_ids and not allow_existing_new:
         raise ValueError(f"Entity '{new_entity_id}' already exists in the HA entity registry.")
 
-    locations: list[RenameLocation] = [
-        RenameLocation(
-            context="registry",
-            name="HA entity registry",
-            item_id=old_entity_id,
-            occurrences=1,
+    locations: list[RenameLocation] = []
+    if not allow_existing_new:
+        locations.append(
+            RenameLocation(
+                context="registry",
+                name="HA entity registry",
+                item_id=old_entity_id,
+                occurrences=1,
+            )
         )
-    ]
 
     for auto in snapshot.automations:
         count = count_occurrences(auto, old_entity_id)
