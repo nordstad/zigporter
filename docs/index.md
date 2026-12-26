@@ -1,10 +1,8 @@
 # zigporter
 
-CLI toolkit for Home Assistant Zigbee — migrate ZHA → Z2M, cascade-rename entities and devices, and map your mesh.
+CLI toolkit for Home Assistant Zigbee — migrate ZHA → Z2M, cascade-rename entities and devices.
 
 > **Try it before you run it** — [Interactive demo →](interactive-demo.md) walks through a full ZHA → Z2M migration with simulated devices, right in your browser.
-
-**[Network map example →](guide/network-map/#svg-export-example)** — `network-map` generates a radial SVG diagram of your Zigbee mesh with LQI-coloured edges and per-device signal badges.
 
 ## Features
 
@@ -27,7 +25,6 @@ CLI toolkit for Home Assistant Zigbee — migrate ZHA → Z2M, cascade-rename en
     <tr><td style="white-space: nowrap"><a href="guide/undo/"><code>history</code></a></td><td>List the changes zigporter has made to Home Assistant (the undo log), newest first</td></tr>
     <tr><td style="white-space: nowrap"><a href="guide/undo/"><code>undo</code></a></td><td>Undo a change zigporter made to Home Assistant (latest by default); skips anything edited since</td></tr>
     <tr><td style="white-space: nowrap"><a href="guide/stale/"><code>stale</code></a></td><td>Scan all integrations for offline devices and interactively remove, annotate, or ignore them</td></tr>
-    <tr><td style="white-space: nowrap"><a href="guide/network-map/"><code>network&#x2011;map</code></a></td><td>Generate a radial SVG diagram of your Zigbee mesh with LQI-coloured edges, hop rings, and per-device signal badges — or print a routing tree and signal table to the terminal</td></tr>
   </tbody>
 </table>
 
@@ -42,7 +39,7 @@ skills are available on top of the CLI:
 
 ## Related: HACS integration
 
-**[zigporter-ha](https://github.com/nordstad/zigporter-ha)** is the Home Assistant-native companion — a HACS custom integration that renders the same radial network map as a live Lovelace card, directly inside your HA dashboard. No terminal required.
+**[zigporter-ha](https://github.com/nordstad/zigporter-ha)** is the Home Assistant-native companion — a HACS custom integration that renders your Zigbee network map as a live Lovelace card, directly inside your HA dashboard. No terminal required. The `network-map` command moved there in zigporter 2.0.
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=nordstad&repository=zigporter-ha&category=integration)
 

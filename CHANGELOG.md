@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `zigporter audit` suggests a replacement when exactly one existing entity could have taken a missing one's place (the same ID with a numeric suffix or an area prefix, or the base ID of a `_2` reference), and `--fix` applies the suggestions you accept, one question each. It needs a terminal, writes every config once and records the change, so `zigporter undo` reverses it. IDs quoted inside Jinja2 templates are listed, not patched (#227)
 
 
+### Removed
+
+- **Breaking:** the `network-map` command, its SVG renderer and the `svgwrite` dependency. The network map now lives in the [Zigporter Home Assistant integration](https://github.com/nordstad/zigporter-ha), which shows it as a live Lovelace card. The `Z2M_NETWORK_MAP_TIMEOUT` setting is gone with it (#227)
+
 ### Fixed
 
 - On Home Assistant 2026.12 `rename-entity`, `rename-device`, `replace-device`, `recreate-entity-ids`, `stale`, `inspect`, `export` and `undo` never saw automations, scripts or scenes: the WebSocket commands they used no longer exist, and the error was swallowed. They are now read and saved over the REST API. Items defined in YAML cannot be read; the plan commands now say how many were not scanned (`not_scanned` in `--json`) instead of skipping them silently. If you renamed entities with an earlier version, references in automations, scripts and scenes were not updated (#259)

@@ -880,58 +880,5 @@ def fix_device(
     _fix(ha_url=ha_url, token=token, verify_ssl=verify_ssl, device=device, apply=apply)
 
 
-@app.command(name="network-map")
-def network_map(
-    output_format: str = typer.Option("tree", "--format", help="Output format: tree or table."),
-    warn_lqi: int = typer.Option(80, "--warn-lqi", help="LQI below this is flagged WEAK."),
-    critical_lqi: int = typer.Option(
-        30, "--critical-lqi", help="LQI below this is flagged CRITICAL."
-    ),
-    output_svg: Path | None = typer.Option(
-        None, "--output", help="Write a radial SVG map to this path (e.g. network.svg)."
-    ),
-    backend: str = typer.Option(
-        "auto",
-        "--backend",
-        help="Zigbee backend: auto (detect), z2m (Zigbee2MQTT), or zha (ZHA).",
-    ),
-) -> None:
-    """[Deprecated] Show Zigbee mesh topology with signal strength (LQI) for each device.
-
-    Supports both Zigbee2MQTT and ZHA backends. Use --backend to select one
-    explicitly, or let auto-detection pick — if both are available you will be
-    prompted to choose. Default view is a router-centric tree. Use
-    --format=table for a flat list sorted by LQI ascending (weakest links
-    first). Use --output to save a radial SVG diagram with LQI-encoded edges.
-    """
-    _deprecation_notice(
-        "network-map moved to the Zigporter Home Assistant integration and will be removed "
-        "in zigporter 2.0 (https://github.com/nordstad/zigporter-ha)."
-    )
-    from zigporter.commands.network_map import network_map_command as _nm
-
-    # Load Z2M config first: its presence determines whether HA credentials are
-    # optional. When Z2M_URL is set the user may be in standalone mode (no HA),
-    # so we allow _get_config to succeed without HA creds. When Z2M_URL is
-    # absent we keep the normal HA-required path — which triggers the setup
-    # wizard for new users and shows a clear error for partial HA configs.
-    z2m_url, mqtt_topic = _get_z2m_config(optional=True)
-    z2m_frontend_token = os.environ.get("Z2M_FRONTEND_TOKEN")
-    ha_url, token, verify_ssl = _get_config(optional=bool(z2m_url.strip()))
-    _nm(
-        ha_url=ha_url,
-        token=token,
-        z2m_url=z2m_url,
-        verify_ssl=verify_ssl,
-        mqtt_topic=mqtt_topic,
-        output_format=output_format,
-        warn_lqi=warn_lqi,
-        critical_lqi=critical_lqi,
-        output_svg=output_svg,
-        backend=backend,
-        z2m_frontend_token=z2m_frontend_token,
-    )
-
-
 if __name__ == "__main__":
     app()

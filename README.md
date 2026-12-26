@@ -9,14 +9,12 @@
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="https://pepy.tech/projects/zigporter"><img src="https://static.pepy.tech/personalized-badge/zigporter?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads" alt="PyPI Downloads"></a>
   <a href="https://github.com/nordstad/homebrew-zigporter"><img src="https://img.shields.io/badge/homebrew-tap-orange?logo=homebrew" alt="Homebrew"></a>
-  <p>Manage your Home Assistant Zigbee network from the terminal.<br>Migrate ZHA ↔ Z2M (both directions), cascade-rename entities and devices, and map your mesh.</p>
+  <p>Manage your Home Assistant Zigbee network from the terminal.<br>Migrate ZHA ↔ Z2M (both directions), and cascade-rename entities and devices.</p>
 </div>
 
 ## Features
 
 **[Interactive Demo →](https://nordstad.github.io/zigporter/interactive-demo/)** — see every command in action before installing.
-
-**[Network map example →](https://nordstad.github.io/zigporter/guide/network-map/#svg-export-example)** — radial SVG diagram of your Zigbee mesh with LQI-coloured edges and per-device signal badges.
 
 <table>
   <thead>
@@ -38,7 +36,6 @@
     <tr><td nowrap><code>history</code></td><td>List the changes zigporter has made to Home Assistant (the undo log), newest first; <code>--json</code> for scripts</td></tr>
     <tr><td nowrap><code>undo</code></td><td>Undo a change zigporter made to Home Assistant (latest by default): renames, automation, script, scene, dashboard and helper edits. Skips anything edited since; <code>--dry-run</code>, <code>--force</code></td></tr>
     <tr><td nowrap><code>stale</code></td><td>Scan all integrations for offline devices and interactively remove, annotate, ignore, or permanently suppress them</td></tr>
-    <tr><td nowrap><code>network&#x2011;map</code></td><td>Generate a radial SVG diagram of your Zigbee mesh with LQI-coloured edges, hop rings, and per-device signal badges — or print a routing tree and signal table to the terminal</td></tr>
   </tbody>
 </table>
 
@@ -86,7 +83,7 @@ See [Configuration](https://nordstad.github.io/zigporter/getting-started/configu
 
 ## Migrate ZHA → Zigbee2MQTT
 
-> **Legacy flow:** both migration directions re-pair every device. Zigporter 2.0 is planned to keep your Zigbee network instead ([#227](https://github.com/nordstad/zigporter/issues/227)).
+> **Legacy flow:** both migration directions re-pair every device. Keeping your Zigbee network instead is planned for a later release ([#227](https://github.com/nordstad/zigporter/issues/227)).
 
 ---
 > [!WARNING]
@@ -255,42 +252,15 @@ If `Z2M_URL` is configured and the device is managed by Zigbee2MQTT, the command
 offers to rename the Z2M friendly name in a separate prompt — so you stay in control of
 whether HA and Z2M names are kept in sync.
 
-## Visualise the Zigbee Mesh
-
-> **Deprecated:** `network-map` now lives in the [Zigporter Home Assistant integration](https://github.com/nordstad/zigporter-ha) and will be removed from the CLI in zigporter 2.0.
-
-Generate a radial SVG map of your network with LQI-coloured edges and per-device
-path-quality badges.  Works with **Zigbee2MQTT** and **ZHA** — zigporter auto-detects
-which backend is available, or you can select one explicitly:
-
-```bash
-# Auto-detect backend (prompts if both Z2M and ZHA are available)
-zigporter network-map --output network.svg
-
-# Explicit backend selection
-zigporter network-map --backend z2m --output z2m_network.svg
-zigporter network-map --backend zha --output zha_network.svg
-
-# Table view (sortable columns) instead of tree
-zigporter network-map --format table
-
-# Adjust LQI thresholds (edges and glows change colour accordingly)
-zigporter network-map --output network.svg --warn-lqi 100 --critical-lqi 50
-```
-
-Open the `.svg` in any browser — hover over truncated device names to see the full name.
-
-[View a full SVG example →](https://nordstad.github.io/zigporter/guide/network-map/#svg-export-example)
-
 ## Related: HACS Integration
 
-**[zigporter-ha](https://github.com/nordstad/zigporter-ha)** is the Home Assistant-native companion to this CLI — a HACS custom integration that renders the same radial network map as a live Lovelace card, directly inside your HA dashboard.
+**[zigporter-ha](https://github.com/nordstad/zigporter-ha)** is the Home Assistant-native companion to this CLI — a HACS custom integration that renders your Zigbee network map as a live Lovelace card, directly inside your HA dashboard. The `network-map` command moved there in zigporter 2.0.
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=nordstad&repository=zigporter-ha&category=integration)
 
 | | CLI (`zigporter`) | HACS integration |
 |---|---|---|
-| Network map | SVG file, terminal tree, table | Live Lovelace card |
+| Network map | — (moved to the integration in 2.0) | Live Lovelace card |
 | Backends | Zigbee2MQTT, ZHA | Zigbee2MQTT, ZHA |
 | Migrate ZHA ↔ Z2M | Yes | — |
 | Rename with cascade | Yes | — |

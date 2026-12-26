@@ -1,7 +1,7 @@
 [project]
 name = "zigporter"
 version = "1.6.0"
-description = "CLI toolkit for Home Assistant Zigbee — migrate ZHA → Z2M, cascade-rename entities and devices, and map your mesh."
+description = "CLI toolkit for Home Assistant Zigbee — migrate ZHA → Z2M, cascade-rename entities and devices."
 readme = "README.md"
 authors = [
     { name = "Even Nordstad", email = "even.nordstad@gmail.com" }
@@ -16,7 +16,6 @@ dependencies = [
     "python-dotenv>=1.0",
     "rich>=13",
     "questionary>=2.1.1",
-    "svgwrite>=1.4",
 ]
 
 [project.urls]
