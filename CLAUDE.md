@@ -24,6 +24,7 @@ uv run zigporter inspect <device>            # Inspect a single device's state
 uv run zigporter rename-entity <old> <new>   # Rename a HA entity ID
 uv run zigporter rename-device <id> <name>   # Rename a Z2M device friendly name
 uv run zigporter fix-device                  # Post-migration cleanup for stale ZHA entries
+uv run zigporter audit                       # Find broken references (read-only; --fix, --json)
 
 # Run all tests
 uv run pytest
@@ -77,6 +78,11 @@ writes the change and appends to the changeset file after every operation.
 - `recreate-entity-ids` (`recreate_plan.py`, `commands/recreate_entity_ids.py`) renames in an
   order that never needs a taken ID and rewrites each config once with `deep_replace_map` (all IDs
   at once: replacing pair by pair corrupts chains such as a → b, b → c).
+- `audit` (`references.py` extracts references, `audit.py` classifies them, `commands/audit.py`)
+  is read-only; `audit --fix` rewrites accepted suggestions with `build_reference_fix_plan` and a
+  `Journal` (command `audit`), so it is undoable. Automations, scripts and scenes are read and
+  written over REST (`HAClient._get_ui_configs`): HA 2026.12 has no WebSocket list/update for
+  them. `client.unreadable` (YAML-defined items) is copied into `HASnapshot.not_scanned`.
 - The migrate wizards and `fix-device` wrap `ha_client` / `z2m_client` in `RecordingHAClient` /
   `RecordingZ2MClient`, so their steps are unchanged. **When you add a write method to `HAClient`
   that a wizard step calls, add it to `RecordingHAClient` too** (renames, area changes and

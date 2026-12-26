@@ -777,7 +777,43 @@ const DEMO_RECREATE = [
   [d('Recorded as 20261226-163000-recreate-entity-ids (see: zigporter history)'), 300],
 ];
 
+const DEMO_AUDIT = [
+  [`<span class="ps">$</span> <span class="cmd">zigporter audit</span>`, 0],
+  [null, 600],
+  [`  ${r('missing  ')} ${c('switch.lego')}`, 120],
+  [d('            automation  Lego GT40 Lights  ·  actions[0].default[0].target.entity_id'), 80],
+  [`  ${y('orphaned ')} ${c('binary_sensor.forrad_detections_animal')}`, 120],
+  [d('            dashboard  HomeLab  ·  views[3].sections[2].cards[5].entity'), 80],
+  [`  ${r('missing  ')} ${c('device_tracker.ibork15_2')}  ${d('→ suggested:')} ${g('device_tracker.ibork15')}`, 120],
+  [d('            dashboard  Home  ·  views[9].sections[0].cards[1].entities[0].entity'), 80],
+  [`  ${y('disabled ')} ${c('sensor.p1s_gcode_filename')}`, 120],
+  [d('            dashboard  HomeLab  ·  views[4].sections[2].cards[10].entity'), 80],
+  [null, 150],
+  [d(`  410 reference(s) checked · `) + bd('3') + d(' broken · 2 warning(s)'), 150],
+  [d('  33 automation(s)'), 60],
+  [d('  7 dashboard(s) (5 read, 2 defined in YAML, not audited)'), 60],
+  [d('  not audited (dashboard): AI Dashboard (YAML mode)'), 60],
+];
+
+const DEMO_AUDIT_FIX = [
+  [`<span class="ps">$</span> <span class="cmd">zigporter audit --fix</span>`, 0],
+  [null, 600],
+  [`  ${r('missing  ')} ${c('device_tracker.ibork15_2')}  ${d('→ suggested:')} ${g('device_tracker.ibork15')}`, 150],
+  [d('            dashboard  Home  ·  views[9].sections[0].cards[1].entities[0].entity'), 80],
+  [d('  …'), 100],
+  [null, 200],
+  [qline('Replace device_tracker.ibork15_2 with device_tracker.ibork15 in 1 item(s)?', 'Yes'), 800],
+  [null, 200],
+  [`  ${d('dashboard   ')} Home  ${d('(1)')}`, 150],
+  [qline('Apply these changes?', 'Yes'), 800],
+  [null, 200],
+  [`${ok('✓')} Fixed 1 reference(s)`, 300],
+  [d('Recorded as 20261226-170000-audit (see: zigporter history)'), 300],
+];
+
 const DEMOS = [
+  { key:'audit',         label:'audit',         desc:'Find references to things that no longer exist', script:DEMO_AUDIT },
+  { key:'audit-fix',     label:'audit --fix',   desc:'Replace a broken reference with its successor', script:DEMO_AUDIT_FIX },
   { key:'check',         label:'check',         desc:'Verify HA + Z2M connectivity',          script:DEMO_CHECK },
   { key:'fix',           label:'fix-device',    desc:'Clean up stale ZHA registry entries',    script:DEMO_FIX },
   { key:'history',        label:'history',       desc:'List changes zigporter made to HA',      script:DEMO_HISTORY },
