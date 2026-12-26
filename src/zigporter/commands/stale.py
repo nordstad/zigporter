@@ -139,6 +139,7 @@ def detect_offline_devices(
                 "area_name": area_name,
                 "integration": _integration(device),
                 "identifiers": device.get("identifiers", []),
+                "labels": device.get("labels", []),
                 "entity_ids": enabled_entity_ids,
                 "state_map": {eid: state_map.get(eid, "unknown") for eid in enabled_entity_ids},
             }
@@ -234,6 +235,126 @@ def filter_offline_for(
 
 
 # ---------------------------------------------------------------------------
+# Decisions stored as HA labels
+# ---------------------------------------------------------------------------
+
+_LABEL_PREFIX = "zigporter:"
+# (colour, icon) used when a label is created. Colours are HA label colour names.
+_LABEL_STYLE = {
+    StaleDeviceStatus.STALE: ("orange", "mdi:alert-circle-outline"),
+    StaleDeviceStatus.IGNORED: ("grey", "mdi:eye-off-outline"),
+    StaleDeviceStatus.SUPPRESSED: ("blue-grey", "mdi:bell-off-outline"),
+}
+
+
+def label_name(status: StaleDeviceStatus) -> str:
+    """HA label name for a decision, e.g. ``zigporter:ignored``."""
+    return f"{_LABEL_PREFIX}{status.value}"
+
+
+def label_status(label_ids: list[str], labels: list[dict[str, Any]]) -> StaleDeviceStatus | None:
+    """The decision encoded by a device's labels, or None if it has no zigporter label."""
+    names = {lbl["label_id"]: lbl.get("name", "") for lbl in labels}
+    for status in _LABEL_STYLE:
+        if label_name(status) in {names.get(i) for i in label_ids}:
+            return status
+    return None
+
+
+def apply_label_status(offline: list[dict[str, Any]], state: StaleState) -> None:
+    """Make HA labels the source of truth for each device's decision.
+
+    A label sets the status. Once decisions have been migrated to labels, a device with no
+    label is undecided again (for example the label was removed in the HA UI).
+    """
+    for dev in offline:
+        entry = state.devices[dev["device_id"]]
+        status = dev.get("label_status")
+        if status is not None:
+            entry.status = status
+        elif state.labels_migrated and entry.status != StaleDeviceStatus.NEW:
+            entry.status = StaleDeviceStatus.NEW
+            entry.note = None
+
+
+async def _set_label_status(
+    ha_url: str,
+    token: str,
+    verify_ssl: bool,
+    updates: dict[str, StaleDeviceStatus | None],
+) -> None:
+    """Write decisions to HA: ``{device_id: status}``, where None removes the zigporter label."""
+    client = HAClient(ha_url, token, verify_ssl)
+    labels = await client.get_labels()
+    ids_by_name = {lbl["name"]: lbl["label_id"] for lbl in labels}
+    zigporter_ids = {i for n, i in ids_by_name.items() if n.startswith(_LABEL_PREFIX)}
+    devices = {d["id"]: d for d in await client.get_device_registry()}
+
+    for device_id, status in updates.items():
+        device = devices.get(device_id)
+        if device is None:
+            continue
+        current = list(device.get("labels", []))
+        wanted = [i for i in current if i not in zigporter_ids]
+        if status is not None:
+            name = label_name(status)
+            if name not in ids_by_name:
+                colour, icon = _LABEL_STYLE[status]
+                created = await client.create_label(name, color=colour, icon=icon)
+                ids_by_name[name] = created["label_id"]
+            wanted.append(ids_by_name[name])
+        if wanted != current:
+            await client.set_device_labels(device_id, wanted)
+
+
+def _sync_label(
+    device: dict[str, Any],
+    state: StaleState,
+    ha_url: str,
+    token: str,
+    verify_ssl: bool,
+) -> None:
+    """Write the device's current decision to HA. Failure leaves the local state in place."""
+    entry = state.devices.get(device["device_id"])
+    try:
+        asyncio.run(
+            _set_label_status(
+                ha_url, token, verify_ssl, {device["device_id"]: entry.status if entry else None}
+            )
+        )
+    except (RuntimeError, OSError) as exc:
+        console.print(f"[yellow]Could not update the HA label:[/yellow] {exc}")
+
+
+def _migrate_to_labels(
+    offline: list[dict[str, Any]], state: StaleState, ha_url: str, token: str, verify_ssl: bool
+) -> bool:
+    """Once: write decisions saved in stale.json to HA as labels. Returns True if changed."""
+    if state.labels_migrated:
+        return False
+    updates = {
+        d["device_id"]: state.devices[d["device_id"]].status
+        for d in offline
+        if d.get("label_status") is None
+        and state.devices[d["device_id"]].status != StaleDeviceStatus.NEW
+    }
+    try:
+        if updates:
+            asyncio.run(_set_label_status(ha_url, token, verify_ssl, updates))
+    except (RuntimeError, OSError) as exc:
+        console.print(f"[yellow]Could not write your saved decisions to HA labels:[/yellow] {exc}")
+        return False
+    for dev in offline:
+        if dev["device_id"] in updates:
+            dev["label_status"] = updates[dev["device_id"]]
+    state.labels_migrated = True
+    if updates:
+        n = len(updates)
+        console.print(f"[dim](Moved {n} saved decision(s) to HA labels named zigporter:*)[/dim]")
+    return True
+
+
+# ---------------------------------------------------------------------------
 # Async helpers
 # ---------------------------------------------------------------------------
 
@@ -248,6 +369,13 @@ async def _fetch_offline_devices(ha_url: str, token: str, verify_ssl: bool) -> l
         area_registry=ws_data["area_registry"],
         states=states,
     )
+
+    try:
+        labels = await client.get_labels()
+    except (RuntimeError, OSError):
+        labels = []
+    for device in offline:
+        device["label_status"] = label_status(device["labels"], labels)
 
     history: dict[str, list[tuple[datetime, str]]] = {}
     entity_ids = [eid for d in offline for eid in d["entity_ids"]]
@@ -577,12 +705,16 @@ def _show_device_detail(
         _handle_remove(device, state, state_path, removed_ids, ha_url, token, verify_ssl)
     elif action == "stale":
         _handle_mark_stale(device, state, state_path)
+        _sync_label(device, state, ha_url, token, verify_ssl)
     elif action == "ignore":
         _handle_ignore(device, state, state_path)
+        _sync_label(device, state, ha_url, token, verify_ssl)
     elif action == "suppress":
         _handle_suppress(device, state, state_path, removed_ids)
+        _sync_label(device, state, ha_url, token, verify_ssl)
     elif action == "clear":
         _handle_clear(device, state, state_path)
+        _sync_label(device, state, ha_url, token, verify_ssl)
     # "back" or None → return to picker
 
 
@@ -626,6 +758,7 @@ def _stale_json(
     state = load_stale_state(state_path)
     for dev in offline:
         record_first_seen(state, dev["device_id"], dev["name"])
+    apply_label_status(offline, state)
     current_ids = {d["device_id"] for d in offline}
     for did in [did for did in state.devices if did not in current_ids]:
         state.devices.pop(did)
@@ -710,6 +843,8 @@ def stale_command(
     # Record first-seen for all offline devices, then persist
     for dev in offline:
         record_first_seen(state, dev["device_id"], dev["name"])
+    _migrate_to_labels(offline, state, ha_url, token, verify_ssl)
+    apply_label_status(offline, state)
 
     # Prune state entries for devices that are no longer offline (resolved or removed from HA)
     current_ids = {d["device_id"] for d in offline}
@@ -779,14 +914,18 @@ def stale_command(
                 console.print("[yellow]⚠ Device still present in registry.[/yellow]")
         elif action == "ignore":
             _handle_ignore(matched, state, state_path)
+            _sync_label(matched, state, ha_url, token, verify_ssl)
         elif action == "mark-stale":
             mark_stale(state, matched["device_id"], matched["name"], note=note)
             save_stale_state(state, state_path)
             console.print("[green]✓ Marked as stale[/green]")
+            _sync_label(matched, state, ha_url, token, verify_ssl)
         elif action == "suppress":
             _handle_suppress(matched, state, state_path, removed_ids)
+            _sync_label(matched, state, ha_url, token, verify_ssl)
         elif action == "clear":
             _handle_clear(matched, state, state_path)
+            _sync_label(matched, state, ha_url, token, verify_ssl)
         return
 
     # --- Interactive path (original behaviour) ---

@@ -29,6 +29,8 @@ class StaleDeviceEntry(BaseModel):
 class StaleState(BaseModel):
     updated_at: datetime = Field(default_factory=lambda: datetime.now(tz=UTC))
     devices: dict[str, StaleDeviceEntry] = Field(default_factory=dict)
+    # True once decisions saved before HA labels existed were written to HA as labels.
+    labels_migrated: bool = False
 
 
 def load_stale_state(path: Path) -> StaleState:

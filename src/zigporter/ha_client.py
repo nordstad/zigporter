@@ -358,6 +358,31 @@ class HAClient:
         """Remove a ZHA device by IEEE address via the zha.remove service."""
         await self.call_service("zha", "remove", {"ieee": ieee})
 
+    async def get_labels(self) -> list[dict[str, Any]]:
+        """Return all labels from the HA label registry."""
+        return await self._ws_command({"type": "config/label_registry/list"})
+
+    async def create_label(
+        self, name: str, color: str | None = None, icon: str | None = None
+    ) -> dict[str, Any]:
+        """Create a label and return its registry entry (including ``label_id``)."""
+        command: dict[str, Any] = {"type": "config/label_registry/create", "name": name}
+        if color:
+            command["color"] = color
+        if icon:
+            command["icon"] = icon
+        return await self._ws_command(command)
+
+    async def set_device_labels(self, device_id: str, label_ids: list[str]) -> None:
+        """Replace the label IDs on a device in the HA device registry."""
+        await self._ws_command(
+            {
+                "type": "config/device_registry/update",
+                "device_id": device_id,
+                "labels": label_ids,
+            }
+        )
+
     async def update_device_area(self, device_id: str, area_id: str) -> None:
         """Assign a device to an area in the HA device registry."""
         await self._ws_command(

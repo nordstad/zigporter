@@ -878,3 +878,41 @@ async def test_get_entity_history_failure_raises(client, mocker):
         await client.get_entity_history(
             ["sensor.a"], datetime(2025, 1, 1, tzinfo=UTC), datetime(2025, 1, 2, tzinfo=UTC)
         )
+
+
+async def test_get_labels(client, mocker):
+    labels = [{"label_id": "l1", "name": "Ikea"}]
+    mock_ws = _make_ws(mocker, labels)
+    mocker.patch("websockets.connect", return_value=mock_ws)
+    assert await client.get_labels() == labels
+    sent = json.loads(mock_ws.send.call_args_list[-1][0][0])
+    assert sent["type"] == "config/label_registry/list"
+
+
+async def test_create_label_sends_name_colour_icon(client, mocker):
+    mock_ws = _make_ws(mocker, {"label_id": "l9", "name": "zigporter:stale"})
+    mocker.patch("websockets.connect", return_value=mock_ws)
+    created = await client.create_label("zigporter:stale", color="orange", icon="mdi:alert")
+    assert created["label_id"] == "l9"
+    sent = json.loads(mock_ws.send.call_args_list[-1][0][0])
+    assert sent["type"] == "config/label_registry/create"
+    assert (sent["name"], sent["color"], sent["icon"]) == ("zigporter:stale", "orange", "mdi:alert")
+
+
+async def test_create_label_omits_unset_colour_and_icon(client, mocker):
+    mock_ws = _make_ws(mocker, {"label_id": "l9"})
+    mocker.patch("websockets.connect", return_value=mock_ws)
+    await client.create_label("x")
+    sent = json.loads(mock_ws.send.call_args_list[-1][0][0])
+    assert "color" not in sent
+    assert "icon" not in sent
+
+
+async def test_set_device_labels(client, mocker):
+    mock_ws = _make_ws(mocker, None)
+    mocker.patch("websockets.connect", return_value=mock_ws)
+    await client.set_device_labels("dev-abc", ["l1", "l2"])
+    sent = json.loads(mock_ws.send.call_args_list[-1][0][0])
+    assert sent["type"] == "config/device_registry/update"
+    assert sent["device_id"] == "dev-abc"
+    assert sent["labels"] == ["l1", "l2"]

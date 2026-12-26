@@ -19,13 +19,19 @@ from zigporter.commands.stale import (
     _handle_suppress,
     _integration,
     _is_ha_core_device,
+    _migrate_to_labels,
+    _set_label_status,
     _show_dependents,
     _show_device_detail,
+    _sync_label,
     _zha_ieee_from_identifiers,
+    apply_label_status,
     compute_offline_since,
     detect_offline_devices,
     filter_offline_for,
     format_offline_duration,
+    label_name,
+    label_status,
     parse_offline_for,
     resolve_offline_since,
     stale_command,
@@ -33,12 +39,21 @@ from zigporter.commands.stale import (
 from zigporter.stale_state import StaleDeviceStatus, StaleState, mark_stale, mark_suppressed
 
 _real_show_dependents = _show_dependents
+_real_set_label_status = _set_label_status
+_real_sync_label = _sync_label
 
 
 @pytest.fixture(autouse=True)
 def _no_dependents_lookup(mocker):
     """The removal tests mock asyncio.run; keep them off the live dependents lookup."""
     return mocker.patch("zigporter.commands.stale._show_dependents", return_value=0)
+
+
+@pytest.fixture(autouse=True)
+def _no_label_writes(mocker):
+    """Decisions are written to HA labels; keep the handler tests off the network."""
+    mocker.patch("zigporter.commands.stale._sync_label")
+    return mocker.patch("zigporter.commands.stale._set_label_status", new=AsyncMock())
 
 
 # ---------------------------------------------------------------------------
@@ -1721,3 +1736,196 @@ def test_stale_command_json_connection_error_exits_nonzero(mocker, tmp_path, cap
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "down" in captured.err
+
+
+# ---------------------------------------------------------------------------
+# Decisions stored as HA labels
+# ---------------------------------------------------------------------------
+
+LABELS = [
+    {"label_id": "l-stale", "name": "zigporter:stale"},
+    {"label_id": "l-ign", "name": "zigporter:ignored"},
+    {"label_id": "l-other", "name": "Ikea"},
+]
+
+
+def test_label_name():
+    assert label_name(StaleDeviceStatus.SUPPRESSED) == "zigporter:suppressed"
+
+
+def test_label_status_reads_zigporter_label_and_ignores_others():
+    assert label_status(["l-other", "l-ign"], LABELS) == StaleDeviceStatus.IGNORED
+    assert label_status(["l-other"], LABELS) is None
+    assert label_status([], LABELS) is None
+
+
+def test_detect_offline_devices_carries_labels():
+    devices = [{"id": "d1", "name": "Bulb", "identifiers": [["zha", "x"]], "labels": ["l-ign"]}]
+    result = detect_offline_devices(devices, [], [], [])
+    assert result[0]["labels"] == ["l-ign"]
+
+
+def _state_with(status, migrated):
+    state = StaleState(labels_migrated=migrated)
+    mark_stale(state, "d1", "Bulb", note="n")
+    state.devices["d1"].status = status
+    return state
+
+
+def test_apply_label_status_label_wins():
+    state = _state_with(StaleDeviceStatus.NEW, migrated=True)
+    apply_label_status([{"device_id": "d1", "label_status": StaleDeviceStatus.IGNORED}], state)
+    assert state.devices["d1"].status == StaleDeviceStatus.IGNORED
+
+
+def test_apply_label_status_removed_label_resets_once_migrated():
+    state = _state_with(StaleDeviceStatus.IGNORED, migrated=True)
+    apply_label_status([{"device_id": "d1", "label_status": None}], state)
+    assert state.devices["d1"].status == StaleDeviceStatus.NEW
+    assert state.devices["d1"].note is None
+
+
+def test_apply_label_status_keeps_saved_status_before_migration():
+    state = _state_with(StaleDeviceStatus.IGNORED, migrated=False)
+    apply_label_status([{"device_id": "d1", "label_status": None}], state)
+    assert state.devices["d1"].status == StaleDeviceStatus.IGNORED
+
+
+def _label_client(mocker, labels, registry):
+    client = MagicMock()
+    client.get_labels = AsyncMock(return_value=labels)
+    client.get_device_registry = AsyncMock(return_value=registry)
+    client.create_label = AsyncMock(return_value={"label_id": "l-new"})
+    client.set_device_labels = AsyncMock()
+    mocker.patch("zigporter.commands.stale.HAClient", return_value=client)
+    return client
+
+
+async def test_set_label_status_creates_missing_label_and_keeps_other_labels(mocker):
+    real = _real_set_label_status
+    client = _label_client(mocker, [LABELS[2]], [{"id": "d1", "labels": ["l-other"]}])
+
+    await real("url", "tok", False, {"d1": StaleDeviceStatus.STALE})
+
+    client.create_label.assert_awaited_once_with(
+        "zigporter:stale", color="orange", icon="mdi:alert-circle-outline"
+    )
+    client.set_device_labels.assert_awaited_once_with("d1", ["l-other", "l-new"])
+
+
+async def test_set_label_status_replaces_previous_decision(mocker):
+    real = _real_set_label_status
+    client = _label_client(mocker, LABELS, [{"id": "d1", "labels": ["l-stale", "l-other"]}])
+
+    await real("url", "tok", False, {"d1": StaleDeviceStatus.IGNORED})
+
+    client.create_label.assert_not_awaited()
+    client.set_device_labels.assert_awaited_once_with("d1", ["l-other", "l-ign"])
+
+
+async def test_set_label_status_none_removes_label_and_noops_when_unchanged(mocker):
+    real = _real_set_label_status
+    client = _label_client(
+        mocker,
+        LABELS,
+        [{"id": "d1", "labels": ["l-ign", "l-other"]}, {"id": "d2", "labels": ["l-other"]}],
+    )
+
+    await real("url", "tok", False, {"d1": None, "d2": None, "missing": StaleDeviceStatus.STALE})
+
+    client.set_device_labels.assert_awaited_once_with("d1", ["l-other"])
+
+
+def test_migrate_to_labels_writes_saved_decisions_once(mocker, _no_label_writes):
+    state = StaleState()
+    mark_stale(state, "d1", "Bulb")
+    mark_stale(state, "d2", "Plug")
+    state.devices["d2"].status = StaleDeviceStatus.NEW
+    offline = [_dev("d1", "Bulb", None, False), _dev("d2", "Plug", None, False)]
+
+    assert _migrate_to_labels(offline, state, "url", "tok", False) is True
+
+    _no_label_writes.assert_awaited_once_with("url", "tok", False, {"d1": StaleDeviceStatus.STALE})
+    assert state.labels_migrated is True
+    assert offline[0]["label_status"] == StaleDeviceStatus.STALE
+
+    assert _migrate_to_labels(offline, state, "url", "tok", False) is False
+    assert _no_label_writes.await_count == 1
+
+
+def test_migrate_to_labels_failure_leaves_flag_unset(mocker, _no_label_writes):
+    _no_label_writes.side_effect = RuntimeError("boom")
+    state = StaleState()
+    mark_stale(state, "d1", "Bulb")
+
+    assert _migrate_to_labels([_dev("d1", "Bulb", None, False)], state, "u", "t", False) is False
+    assert state.labels_migrated is False
+
+
+def test_sync_label_writes_current_decision(mocker, _no_label_writes):
+    state = StaleState()
+    mark_stale(state, "d1", "Bulb")
+
+    _real_sync_label({"device_id": "d1"}, state, "url", "tok", False)
+
+    _no_label_writes.assert_awaited_once_with("url", "tok", False, {"d1": StaleDeviceStatus.STALE})
+
+
+def test_sync_label_clears_label_when_status_cleared(mocker, _no_label_writes):
+    _real_sync_label({"device_id": "d1"}, StaleState(), "url", "tok", False)
+
+    _no_label_writes.assert_awaited_once_with("url", "tok", False, {"d1": None})
+
+
+def test_sync_label_failure_warns_and_does_not_raise(mocker, _no_label_writes):
+    _no_label_writes.side_effect = OSError("down")
+    con = mocker.patch("zigporter.commands.stale.console")
+
+    _real_sync_label({"device_id": "d1"}, StaleState(), "url", "tok", False)
+
+    assert "Could not update the HA label" in str(con.print.call_args.args[0])
+
+
+def test_stale_command_headless_ignore_syncs_label(mocker, tmp_path):
+    mocker.patch(
+        "zigporter.commands.stale._fetch_offline_devices",
+        new=AsyncMock(return_value=[_dev("d1", "Bulb", None, False)]),
+    )
+    sync = mocker.patch("zigporter.commands.stale._sync_label")
+
+    stale_command(
+        "url", "tok", False, state_path=tmp_path / "s.json", device="Bulb", action="ignore"
+    )
+
+    sync.assert_called_once()
+    assert sync.call_args.args[0]["device_id"] == "d1"
+    assert sync.call_args.args[1].devices["d1"].status == StaleDeviceStatus.IGNORED
+
+
+def test_stale_command_uses_label_over_saved_json(mocker, tmp_path):
+    """A decision made on another machine (a label in HA) shows up here."""
+    dev = _dev("d1", "Bulb", None, False)
+    dev["label_status"] = StaleDeviceStatus.SUPPRESSED
+    mocker.patch(
+        "zigporter.commands.stale._fetch_offline_devices", new=AsyncMock(return_value=[dev])
+    )
+    picker = mocker.patch("questionary.select")
+
+    stale_command("url", "tok", False, state_path=tmp_path / "s.json")
+
+    picker.assert_not_called()  # suppressed devices are hidden from the picker
+
+
+def test_stale_command_json_status_comes_from_label(mocker, tmp_path, capsys):
+    import json
+
+    dev = _dev("d1", "Bulb", datetime.now(UTC), True)
+    dev["label_status"] = StaleDeviceStatus.IGNORED
+    mocker.patch(
+        "zigporter.commands.stale._fetch_offline_devices", new=AsyncMock(return_value=[dev])
+    )
+    mocker.patch("zigporter.commands.stale._fetch_all_dependents", new=AsyncMock(return_value={}))
+
+    stale_command("url", "tok", False, state_path=tmp_path / "s.json", json_output=True)
+
+    assert json.loads(capsys.readouterr().out)[0]["status"] == "ignored"
