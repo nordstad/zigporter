@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `stale` stores your decisions in Home Assistant as device labels (`zigporter:stale`, `zigporter:ignored`, `zigporter:suppressed`), so they show in the HA UI and follow you across machines. Decisions saved in `stale.json` are written to HA once on the first interactive run; notes and first-seen times stay local (#226)
+
 
 ## [1.6.0] - 2026-12-26
 

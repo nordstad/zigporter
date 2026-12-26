@@ -25,12 +25,29 @@ Two categories are automatically excluded to avoid false positives:
 ## The picker
 
 Offline devices are displayed grouped as **New → Stale → Ignored**, sorted by area and
-name within each group. Decisions persist across runs in
-`~/.config/zigporter/stale.json`.
+name within each group.
+
+## Where decisions are stored
+
+Your decisions (Stale, Ignored, Suppressed) are stored in Home Assistant as **labels** on the
+device: `zigporter:stale`, `zigporter:ignored` and `zigporter:suppressed`. They show up in the
+HA UI, you can filter devices by them, and they follow you to other machines. zigporter
+creates a label the first time you use it. A device has at most one of them; other labels on
+the device are left alone.
+
+- **Notes** and the time zigporter first saw a device offline stay in
+  `~/.config/zigporter/stale.json` on this machine.
+- **Existing decisions** saved in `stale.json` by an older version are written to HA as labels
+  once, the first time you run `stale` interactively. `stale --json` never writes to HA.
+- **Removing a label** in the HA UI makes the device undecided (New) again.
+- Labels stay on a device that comes back online. If it goes offline again, the earlier
+  decision still applies; use **Clear status** to remove it.
+- If HA can't be updated, the decision is still saved locally and a warning is shown.
 
 Each run automatically **prunes resolved entries**: if a device from a previous run is no
-longer offline (came back online or was deleted from HA), its state entry is removed from
-the file and a brief `(Pruned N resolved entries from stale.json)` note is printed.
+longer offline (came back online or was deleted from HA), its local entry (note and first-seen
+time) is removed from `stale.json` and a brief `(Pruned N resolved entries from stale.json)`
+note is printed. Its HA label is not touched.
 
 Devices marked **Suppressed** are filtered out of the picker entirely and never shown again.
 A dim count at the top of each loop indicates how many suppressed devices are hidden. To
