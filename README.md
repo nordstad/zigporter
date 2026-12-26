@@ -28,6 +28,7 @@
     <tr><td nowrap><code>rename&#x2011;entity</code></td><td>Rename a HA entity ID and cascade the change across automations, scripts, scenes, and all Lovelace dashboards</td></tr>
     <tr><td nowrap><code>rename&#x2011;device</code></td><td>Rename any HA device by name and cascade the change to all its entities and references</td></tr>
     <tr><td nowrap><code>replace&#x2011;device</code></td><td>Move everything that depends on one device to another, for any integration: pairs their entities, rewrites references in automations, scripts, scenes, dashboards and helpers, and copies area, labels, names and aliases; <code>--keep-ids</code>, <code>--map</code>, <code>--json</code>; undoable</td></tr>
+    <tr><td nowrap><code>recreate&#x2011;entity&#x2011;ids</code></td><td>Rename entities to the IDs HA would generate today (for a device, area or everything) and rewrite every reference, which HA's own action does not; skips renames that would collide; <code>--exclude</code>, <code>--json</code>; undoable</td></tr>
     <tr><td nowrap><code>check</code></td><td>Verify HA and Z2M connectivity before making changes</td></tr>
     <tr><td nowrap><code>inspect</code></td><td>Show a device's current state across ZHA, Z2M, and the HA registry</td></tr>
     <tr><td nowrap><code>export</code></td><td>Snapshot your ZHA device inventory to JSON</td></tr>
