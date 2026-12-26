@@ -653,6 +653,54 @@ def replace_device(
 
 
 @app.command()
+def recreate_entity_ids(
+    device: list[str] = typer.Option([], "--device", help="Entities of this device (repeatable)."),
+    area: list[str] = typer.Option([], "--area", help="Entities in this area (repeatable)."),
+    entity: list[str] = typer.Option([], "--entity", help="This entity ID (repeatable)."),
+    all_: bool = typer.Option(False, "--all", help="Every entity in the registry."),
+    domain: list[str] = typer.Option(
+        [], "--domain", help="Only these domains, e.g. sensor (repeatable)."
+    ),
+    exclude: list[str] = typer.Option(
+        [], "--exclude", help="Leave out entity IDs matching this glob (repeatable)."
+    ),
+    apply: bool = typer.Option(
+        False, "--apply", help="Apply the changes. Without it the command shows the plan and asks."
+    ),
+    json_output: bool = typer.Option(
+        False, "--json", help="Print the plan (and the result with --apply) as JSON; never prompts."
+    ),
+) -> None:
+    """Rename entities to the IDs Home Assistant would generate today, and update every reference.
+
+    A scope is required: --device, --area, --entity or --all. Unlike HA's own "Recreate
+    entity IDs" action, references in automations, scripts, scenes, dashboards and helpers
+    are rewritten too. Renames that cannot be done (an ID that is taken, two entities wanting
+    the same ID, cycles) are skipped and listed. Everything is recorded, so `zigporter undo`
+    reverses it.
+
+    This replaces IDs you chose yourself as well: use --exclude for those. Jinja2 templates and
+    YAML-mode dashboards are listed, not patched.
+    """
+    from zigporter.commands.recreate_entity_ids import recreate_entity_ids_command
+
+    ha_url, token, verify_ssl = _get_config()
+    recreate_entity_ids_command(
+        ha_url,
+        token,
+        verify_ssl,
+        devices=device,
+        areas=area,
+        entities=entity,
+        everything=all_,
+        domains=domain,
+        excludes=exclude,
+        apply=apply,
+        json_output=json_output,
+    )
+
+
+@app.command()
 def stale(
     device: str | None = typer.Argument(
         None,

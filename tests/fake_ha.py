@@ -12,6 +12,8 @@ class FakeHA:
         self.entity_settings: dict[str, dict[str, Any]] = {}
         # fixed registry fields (device_id, unique_id, device_class, ...); not part of snapshot()
         self.entity_info: dict[str, dict[str, Any]] = {}
+        self.areas: list[dict[str, Any]] = []
+        self.automatic_ids: dict[str, str] = {}  # what HA would generate; default: unchanged
         self.fail_writes_for: set[tuple[str, str]] = set()
 
     def snapshot(self) -> dict[str, Any]:
@@ -52,6 +54,12 @@ class FakeHA:
 
     async def get_scenes(self) -> list[dict[str, Any]]:
         return self._list("scene")
+
+    async def get_area_registry(self) -> list[dict[str, Any]]:
+        return self.areas
+
+    async def get_automatic_entity_ids(self, entity_ids: list[str]) -> dict[str, str]:
+        return {e: self.automatic_ids.get(e, e) for e in entity_ids}
 
     async def get_panels(self) -> dict[str, Any]:
         return {}
