@@ -64,8 +64,8 @@ def extract_references(
     """Return every entity and device reference in ``config``.
 
     A string is an entity reference when it is exactly ``domain.object_id`` and ``domain`` is
-    in ``entity_domains``, as a value or a dict key. Values under ``action``, ``service``, ``trigger`` and ``condition``
-    and anything in ``service_names`` are skipped. ``entity_id`` values may hold several IDs
+    in ``entity_domains``, as a value or a dict key. Values under ``action``, ``service``,
+    ``trigger`` and ``condition`` and anything in ``service_names`` are skipped. ``entity_id`` values may hold several IDs
     separated by commas. Under ``device_id`` the value is a device reference. Inside a string
     that holds a template (``{{`` or ``{%``), the quoted first argument of ``states()``,
     ``is_state()``, ``state_attr()``, ``is_state_attr()``, ``has_value()`` and
