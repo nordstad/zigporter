@@ -2,14 +2,19 @@
 
 import asyncio
 import json
+import sys
 
+import questionary
 import typer
 from rich.console import Console
 from rich.markup import escape
 
 from zigporter.audit import AuditResult, audit_references
 from zigporter.ha_client import HAClient
-from zigporter.rename_plan import CONTEXT_LABEL, fetch_ha_snapshot
+from zigporter.journal import Journal
+from zigporter.recreate_plan import build_reference_fix_plan, execute_recreate
+from zigporter.rename_plan import CONTEXT_LABEL, HASnapshot, fetch_ha_snapshot
+from zigporter.ui import QUESTIONARY_STYLE
 
 console = Console()
 
@@ -36,6 +41,7 @@ def result_to_dict(result: AuditResult) -> dict:
                 "reference_kind": f.ref_kind,
                 "reference": f.value,
                 "in_template": f.in_template,
+                "suggestion": f.suggestion,
             }
             for f in result.findings
         ],
@@ -49,7 +55,8 @@ def display_result(result: AuditResult) -> None:
         colour = "red" if f.broken else "yellow"
         label = CONTEXT_LABEL.get(f.item_kind, f.item_kind)
         where = escape(f.path) + (" (template)" if f.in_template else "")
-        console.print(f"  [{colour}]{f.status:9}[/{colour}] [cyan]{f.value}[/cyan]")
+        hint = f"  [dim]→ suggested:[/dim] [green]{f.suggestion}[/green]" if f.suggestion else ""
+        console.print(f"  [{colour}]{f.status:9}[/{colour}] [cyan]{f.value}[/cyan]{hint}")
         console.print(f"  [dim]{'':9} {label}  {escape(f.item_name)}  ·  {where}[/dim]")
     console.print(
         f"\n  [dim]{result.references_checked} reference(s) checked · "
@@ -65,6 +72,46 @@ def display_result(result: AuditResult) -> None:
         console.print(f"  [dim]not audited (dashboard): {name} (YAML mode)[/dim]")
 
 
+async def _ask(message: str) -> bool:
+    return bool(
+        await questionary.confirm(
+            message, default=False, style=QUESTIONARY_STYLE
+        ).unsafe_ask_async()
+    )
+
+
+async def fix_references(ha: HAClient, snapshot: HASnapshot, suggestions: dict[str, str]) -> bool:
+    """Walk the suggestions, then apply the accepted ones in one journaled rewrite."""
+    candidates = build_reference_fix_plan(snapshot, suggestions)
+    accepted: dict[str, str] = {}
+    for old, new in suggestions.items():
+        places = sum(1 for r in candidates.rewrites if old in r.mapping)
+        if not places:
+            console.print(f"  [dim]{old}: only quoted in text, not offered (fix it by hand)[/dim]")
+        elif await _ask(f"Replace {old} with {new} in {places} item(s)?"):
+            accepted[old] = new
+    if not accepted:
+        console.print("\n  Nothing to fix.")
+        return True
+
+    plan = build_reference_fix_plan(snapshot, accepted)
+    console.print()
+    for r in plan.rewrites:
+        label = CONTEXT_LABEL.get(r.context, r.context)
+        console.print(f"  [dim]{label:12}[/dim] {escape(r.name)}  [dim]({r.occurrences})[/dim]")
+    if not await _ask("Apply these changes?"):
+        console.print("  Cancelled.")
+        return False
+
+    journal = Journal(ha, "audit", f"{len(accepted)} broken reference(s) fixed")
+    _, warnings = await execute_recreate(ha, plan, journal)
+    for warning in warnings:
+        console.print(f"  [yellow]⚠ {warning}[/yellow]")
+    console.print(f"\n[green]✓[/green] Fixed {len(accepted)} reference(s)")
+    console.print(f"[dim]Recorded as {journal.changeset.id} (see: zigporter history)[/dim]")
+    return True
+
+
 async def run_audit(
     ha_url: str,
     token: str,
@@ -73,8 +120,14 @@ async def run_audit(
     json_output: bool = False,
     fail_on_broken: bool = False,
     include_warnings: bool = False,
+    fix: bool = False,
 ) -> int:
     """Run the audit and return the exit code: 0, or 2 when the failure condition is met."""
+    if fix and (json_output or not sys.stdin.isatty()):
+        console.print(
+            "[red]--fix asks before every change: it needs a terminal, without --json.[/red]"
+        )
+        return 1
     ha = HAClient(ha_url, token, verify_ssl)
     snapshot = await fetch_ha_snapshot(ha)
     states = await ha.get_states()
@@ -86,6 +139,9 @@ async def run_audit(
         typer.echo(json.dumps(result_to_dict(result), indent=2))
     else:
         display_result(result)
+
+    if fix:
+        return 0 if await fix_references(ha, snapshot, result.suggestions) else 1
 
     failing = result.findings if include_warnings else result.broken
     return EXIT_BROKEN if fail_on_broken and failing else 0

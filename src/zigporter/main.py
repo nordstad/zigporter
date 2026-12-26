@@ -713,6 +713,12 @@ def audit(
         "--include-warnings",
         help="With --fail-on-broken: also fail on references to disabled or orphaned entities.",
     ),
+    fix: bool = typer.Option(
+        False,
+        "--fix",
+        help="Replace broken references with the suggested entity, asking for each one. "
+        "Needs a terminal. Recorded, so `zigporter undo` reverses it.",
+    ),
 ) -> None:
     """Find references to entities and devices that do not exist (read-only).
 
@@ -723,6 +729,10 @@ def audit(
 
     Items defined in YAML cannot be read through Home Assistant's API; they are counted and
     named at the end, not audited. Exit code 1 means the command failed to run.
+
+    When exactly one existing entity could have replaced a missing one (same name with a
+    numeric suffix or an area prefix) it is suggested, and --fix can apply it. IDs quoted
+    inside Jinja2 templates are listed, not patched.
     """
     from zigporter.commands.audit import audit_command
 
@@ -734,6 +744,7 @@ def audit(
         json_output=json_output,
         fail_on_broken=fail_on_broken,
         include_warnings=include_warnings,
+        fix=fix,
     )
 
 
