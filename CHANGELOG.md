@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+
+## [1.6.0] - 2026-12-26
+
+### Added
+
+- feat(stale): ignore diagnostic entities in detection; add --json (#226) (#235)
+
+### Changed
+
+- feat(stale): show what references a device before removing it (#226) (#231)
+- feat(stale): offline duration from recorder history and --offline-for (#226) (#232)
+- ci: scan git history for secrets with Betterleaks (#233)
+- chore: bump version to 1.6.0 (#237)
+
+### Fixed
+
+- fix(ci): stop Homebrew workflows overwriting resource checksums (#234)
+- fix(z2m): read device type and power source from bridge/devices (#229) (#236)
+
 ## [1.6.0] - 2026-12-26
 
 ### Added
@@ -680,6 +699,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump actions/github-script from 7 to 8 (#2)
 
 [Unreleased]: https://github.com/nordstad/zigporter/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/nordstad/zigporter/compare/v1.6.0...v1.6.0
 [1.6.0]: https://github.com/nordstad/zigporter/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/nordstad/zigporter/compare/v1.4.2...v1.5.0
 [1.4.2]: https://github.com/nordstad/zigporter/compare/v1.4.2...v1.4.2
