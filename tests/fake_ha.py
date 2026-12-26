@@ -10,6 +10,8 @@ class FakeHA:
         self.devices: dict[str, dict[str, Any]] = {}
         self.configs: dict[tuple[str, str], dict[str, Any]] = {}
         self.entity_settings: dict[str, dict[str, Any]] = {}
+        # fixed registry fields (device_id, unique_id, device_class, ...); not part of snapshot()
+        self.entity_info: dict[str, dict[str, Any]] = {}
         self.fail_writes_for: set[tuple[str, str]] = set()
 
     def snapshot(self) -> dict[str, Any]:
@@ -25,7 +27,7 @@ class FakeHA:
 
     # --- reads -----------------------------------------------------------
     async def get_entity_registry(self) -> list[dict[str, Any]]:
-        return [{"entity_id": e} for e in self.entities]
+        return [{"entity_id": e, **self.entity_info.get(e, {})} for e in self.entities]
 
     async def get_device_registry(self) -> list[dict[str, Any]]:
         return [{"id": i, **d} for i, d in self.devices.items()]
@@ -33,7 +35,11 @@ class FakeHA:
     async def get_entity_entry(self, entity_id: str) -> dict[str, Any]:
         if entity_id not in self.entities:
             raise RuntimeError("Entity not found")
-        return {"entity_id": entity_id, **self.entity_settings.get(entity_id, {})}
+        return {
+            "entity_id": entity_id,
+            **self.entity_info.get(entity_id, {}),
+            **self.entity_settings.get(entity_id, {}),
+        }
 
     def _list(self, context: str) -> list[dict[str, Any]]:
         return [{"id": i, **c} for (ctx, i), c in self.configs.items() if ctx == context]
@@ -46,6 +52,9 @@ class FakeHA:
 
     async def get_scenes(self) -> list[dict[str, Any]]:
         return self._list("scene")
+
+    async def get_panels(self) -> dict[str, Any]:
+        return {}
 
     async def get_config_entries(self) -> list[dict[str, Any]]:
         return [

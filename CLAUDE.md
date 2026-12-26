@@ -71,6 +71,9 @@ writes the change and appends to the changeset file after every operation.
 
 - `rename-entity` / `rename-device` pass a `Journal` to `execute_*`; `apply_location_update`
   takes an optional `journal` for config writes.
+- `replace-device` (`replace_plan.py`, `commands/replace_device.py`) passes a `Journal` to
+  `execute_replace`. `plan_undo` simulates entity-ID reversals, so a chain such as `--keep-ids`
+  (a → a_old, then b → a) can be undone.
 - The migrate wizards and `fix-device` wrap `ha_client` / `z2m_client` in `RecordingHAClient` /
   `RecordingZ2MClient`, so their steps are unchanged. **When you add a write method to `HAClient`
   that a wizard step calls, add it to `RecordingHAClient` too** (renames, area changes and

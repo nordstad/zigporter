@@ -258,3 +258,16 @@ async def test_settings_of_a_deleted_entity_are_reported_not_crashed_on(ha, tmp_
     steps = await plan_undo(ha, journal.changeset)
 
     assert [s.action for s in steps] == ["undo", "undo", "drift"]
+
+
+async def test_a_chain_of_renames_through_a_taken_id_is_undone(ha, tmp_path):
+    """--keep-ids: light.old → light.old_old, then sensor.other → light.old."""
+    before = ha.snapshot()
+    journal = Journal(ha, "replace-device", "chain", tmp_path)
+    await journal.rename_entity_id("light.old", "light.old_old")
+    await journal.rename_entity_id("sensor.other", "light.old")
+
+    _, result = await _undo(ha, journal, tmp_path)
+
+    assert (result.undone, result.skipped, result.failed) == (2, 0, 0)
+    assert ha.snapshot() == before
