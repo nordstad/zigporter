@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `list-z2m` and the migration wizard now show the real device type (`Router`/`EndDevice`) and power source on Z2M 2.x, read from Z2M's retained `bridge/devices` MQTT message; previously every device was shown as `EndDevice` (#229)
 - `stale` ignores diagnostic and config entities when deciding whether a device is offline, so a device whose diagnostic entity keeps reporting is still detected (#226)
 
 ## [1.5.0] - 2026-12-25

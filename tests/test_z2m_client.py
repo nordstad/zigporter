@@ -402,3 +402,157 @@ async def test_remove_device_force_false(client):
 
     payload = json.loads(mock_mqtt.call_args[0][1])
     assert payload["force"] is False
+
+
+# ---------------------------------------------------------------------------
+# Device type / power source from the retained bridge/devices message (#229)
+# ---------------------------------------------------------------------------
+
+
+def _registry_entry(ieee_hex: str, name: str) -> dict:
+    return {
+        "id": f"dev-{ieee_hex}",
+        "name": name,
+        "name_by_user": None,
+        "manufacturer": "IKEA",
+        "model": "E1743",
+        "identifiers": [["mqtt", f"zigbee2mqtt_0x{ieee_hex}"]],
+    }
+
+
+def _client_with_registry(client: Z2MClient, entries: list[dict]) -> Z2MClient:
+    from unittest.mock import AsyncMock, MagicMock
+
+    client._ha_client_instance = MagicMock(get_device_registry=AsyncMock(return_value=entries))
+    return client
+
+
+async def test_registry_devices_get_type_and_power_source_from_bridge_devices(client):
+    from unittest.mock import AsyncMock, patch
+
+    _client_with_registry(
+        client,
+        [
+            _registry_entry("aabbccddeeff0011", "Plug"),
+            _registry_entry("1122334455667788", "Sensor"),
+        ],
+    )
+    info = {
+        "aabbccddeeff0011": {"type": "Router", "power_source": "Mains (single phase)"},
+        "1122334455667788": {"type": "EndDevice", "power_source": "Battery"},
+    }
+    with patch.object(client, "_fetch_bridge_info", new=AsyncMock(return_value=info)):
+        devices = await client._get_devices_via_ha()
+
+    by_name = {d["friendly_name"]: d for d in devices}
+    assert by_name["Plug"]["type"] == "Router"
+    assert by_name["Plug"]["power_source"] == "Mains (single phase)"
+    assert by_name["Sensor"]["type"] == "EndDevice"
+    assert by_name["Sensor"]["power_source"] == "Battery"
+
+
+async def test_registry_devices_default_when_bridge_devices_unavailable(client):
+    from unittest.mock import AsyncMock, patch
+
+    _client_with_registry(client, [_registry_entry("aabbccddeeff0011", "Plug")])
+    fetch = AsyncMock(side_effect=RuntimeError("no retained message"))
+    with patch.object(client, "_fetch_bridge_info", new=fetch):
+        first = await client._get_devices_via_ha()
+        second = await client._get_devices_via_ha()
+
+    assert first[0]["type"] == "EndDevice"
+    assert first[0]["power_source"] == ""
+    assert second == first
+    fetch.assert_awaited_once()  # a failed lookup is not retried on every call
+
+
+async def test_bridge_info_cached_and_refetched_only_for_unknown_devices(client):
+    from unittest.mock import AsyncMock, patch
+
+    entries = [_registry_entry("aabbccddeeff0011", "Plug")]
+    _client_with_registry(client, entries)
+    info = {"aabbccddeeff0011": {"type": "Router", "power_source": "Mains (single phase)"}}
+    fetch = AsyncMock(return_value=info)
+    with patch.object(client, "_fetch_bridge_info", new=fetch):
+        await client._get_devices_via_ha()
+        await client._get_devices_via_ha()
+        assert fetch.await_count == 1
+
+        entries.append(_registry_entry("1122334455667788", "New device"))
+        fetch.return_value = {
+            **info,
+            "1122334455667788": {"type": "EndDevice", "power_source": "Battery"},
+        }
+        devices = await client._get_devices_via_ha()
+
+    assert fetch.await_count == 2
+    assert {d["friendly_name"]: d["type"] for d in devices}["New device"] == "EndDevice"
+
+
+def _bridge_ws(events: list[dict], result_ok: bool = True):
+    """A mock HA websocket that acks mqtt/subscribe then delivers ``events``."""
+    from unittest.mock import AsyncMock
+
+    messages = [
+        json.dumps({"type": "auth_required"}),
+        json.dumps({"type": "auth_ok"}),
+        json.dumps({"id": 1, "type": "result", "success": result_ok, "result": None}),
+        *[json.dumps(e) for e in events],
+    ]
+    ws = AsyncMock()
+    ws.recv = AsyncMock(side_effect=messages)
+    ws.__aenter__ = AsyncMock(return_value=ws)
+    ws.__aexit__ = AsyncMock(return_value=False)
+    return ws
+
+
+async def test_fetch_bridge_info_parses_retained_message(client):
+    from unittest.mock import patch
+
+    payload = json.dumps(
+        [
+            {"ieee_address": "0x00124b0000000001", "type": "Coordinator", "power_source": None},
+            {"ieee_address": "0xAABBCCDDEEFF0011", "type": "Router", "power_source": "Mains"},
+            {"ieee_address": "0x1122334455667788", "type": "EndDevice", "power_source": "Battery"},
+        ]
+    )
+    ws = _bridge_ws([{"id": 1, "type": "event", "event": {"topic": "t", "payload": payload}}])
+
+    with patch("websockets.connect", return_value=ws):
+        info = await client._fetch_bridge_info()
+
+    assert info["aabbccddeeff0011"] == {"type": "Router", "power_source": "Mains"}
+    assert info["1122334455667788"]["power_source"] == "Battery"
+    assert info["00124b0000000001"] == {"type": "Coordinator", "power_source": ""}
+    subscribe = json.loads(ws.send.await_args_list[1].args[0])
+    assert subscribe == {"id": 1, "type": "mqtt/subscribe", "topic": "zigbee2mqtt/bridge/devices"}
+
+
+async def test_fetch_bridge_info_raises_when_subscribe_fails(client):
+    from unittest.mock import patch
+
+    ws = _bridge_ws([], result_ok=False)
+    with (
+        patch("websockets.connect", return_value=ws),
+        pytest.raises(RuntimeError, match="mqtt/subscribe failed"),
+    ):
+        await client._fetch_bridge_info()
+
+
+async def test_fetch_bridge_info_times_out_without_retained_message(client):
+    from unittest.mock import AsyncMock, patch
+
+    ws = _bridge_ws([])
+    ws.recv = AsyncMock(
+        side_effect=[
+            json.dumps({"type": "auth_required"}),
+            json.dumps({"type": "auth_ok"}),
+            json.dumps({"id": 1, "type": "result", "success": True, "result": None}),
+            TimeoutError(),
+        ]
+    )
+    with (
+        patch("websockets.connect", return_value=ws),
+        pytest.raises(RuntimeError, match="No retained message"),
+    ):
+        await client._fetch_bridge_info(timeout=0.1)
