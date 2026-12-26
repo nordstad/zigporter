@@ -16,6 +16,7 @@ nav = [
     { "Rename commands" = "guide/rename.md" },
     { "Replace a device" = "guide/replace-device.md" },
     { "Recreate entity IDs" = "guide/recreate-entity-ids.md" },
+    { "Audit references" = "guide/audit.md" },
     { "History and undo" = "guide/undo.md" },
     { "Z2M authentication" = "guide/authentication.md" },
     { "Offline devices" = "guide/stale.md" },
