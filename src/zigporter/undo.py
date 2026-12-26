@@ -132,6 +132,10 @@ async def plan_undo(ha: HAClient, changeset: Changeset, z2m: Any = None) -> list
                 steps.append(UndoStep(op, "already", describe(op)))
             elif is_after:
                 steps.append(UndoStep(op, "undo", describe(op)))
+                if isinstance(op, EntityIdOp):
+                    # Later (earlier-made) steps are checked as if this one were already
+                    # reversed: a chain such as a → a_old, then b → a depends on it.
+                    cache["entities"] = (cache["entities"] - {op.new}) | {op.old}
             else:
                 steps.append(UndoStep(op, "drift", describe(op), why))
     return steps

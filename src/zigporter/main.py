@@ -597,6 +597,62 @@ def rename_device(
 
 
 @app.command()
+def replace_device(
+    old_device: str = typer.Argument(
+        ..., help="The device being replaced (name, partial name or ID)."
+    ),
+    new_device: str = typer.Argument(..., help="The device that replaces it."),
+    apply: bool = typer.Option(
+        False, "--apply", help="Apply the changes. Without it the command shows the plan and asks."
+    ),
+    map_: list[str] = typer.Option(
+        [], "--map", help="Force a pair: old_entity=new_entity. Can be repeated."
+    ),
+    skip_unmatched: bool = typer.Option(
+        False,
+        "--skip-unmatched",
+        help="Without a terminal: leave out old entities that have no partner instead of stopping.",
+    ),
+    keep_ids: bool = typer.Option(
+        False,
+        "--keep-ids",
+        help="Give the new entities the old entity IDs (old ones become <id>_old) instead of rewriting references.",
+    ),
+    remove_old: bool = typer.Option(
+        False, "--remove-old", help="Remove the old device at the end. This cannot be undone."
+    ),
+    json_output: bool = typer.Option(
+        False, "--json", help="Print the plan (and the result with --apply) as JSON; never prompts."
+    ),
+) -> None:
+    """Move everything that depends on one device over to another device.
+
+    Pairs the entities of the two devices, rewrites every reference to the old entities
+    (automations, scripts, scenes, dashboards, helpers) to the new ones, and copies area,
+    labels, names, aliases and icons the new side lacks. The old device is left alone.
+    Everything is recorded, so `zigporter undo` reverses it.
+
+    Jinja2 templates and YAML-mode dashboards are listed, not patched.
+    """
+    from zigporter.commands.replace_device import replace_device_command
+
+    ha_url, token, verify_ssl = _get_config()
+    replace_device_command(
+        ha_url,
+        token,
+        verify_ssl,
+        old_device,
+        new_device,
+        apply=apply,
+        maps=map_,
+        skip_unmatched=skip_unmatched,
+        keep_ids=keep_ids,
+        remove_old=remove_old,
+        json_output=json_output,
+    )
+
+
+@app.command()
 def stale(
     device: str | None = typer.Argument(
         None,
