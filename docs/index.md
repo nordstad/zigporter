@@ -35,6 +35,7 @@ skills are available on top of the CLI:
 
 | Skill | Description |
 |---|---|
+| [`zigporter`](guide/agent-skill.md) | Drive the `--json` and headless commands safely: audit broken references, replace and rename with every reference updated, offline devices, undo |
 | [`/smart-rename`](guide/smart-rename.md) | Audit all Z2M device names against a convention, get AI-suggested corrections, and apply only the ones you approve |
 
 ## Related: HACS integration
