@@ -121,23 +121,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - chore(deps-dev): update uv-build requirement from <0.14.0,>=0.9.26 to >=0.9.26,<0.15.0 (#221)
 - chore(deps): bump docutils from 0.22.4 to 0.23.1 (#220)
 - chore: bump version to 1.5.0 (#230)
-
-### Fixed
-
-- fix: identity-based entity matching, check/inspect defaults, deprecation notices (#225) (#228)
-
-## [1.5.0] - 2026-12-25
-
-### Changed
-
 - `inspect` now searches all integrations by default (was ZHA only); use `--backend zha` for the old behaviour (#225)
 - `network-map` and the `migrate` re-pair flow print a deprecation notice to stderr (#225)
 
 ### Fixed
 
+- fix: identity-based entity matching, check/inspect defaults, deprecation notices (#225) (#228)
 - `check` reports a missing ZHA setup as a non-blocking warning instead of a failure (#225)
 - migrate (both directions) and `fix-device` now also restore original entity IDs when HA's area-prefixed naming means the new IDs differ without a `_2`/`_3` suffix (#225)
-
 
 ## [1.4.2] - 2026-05-31
 
