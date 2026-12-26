@@ -752,6 +752,31 @@ const DEMO_REPLACE = [
   [d('Recorded as 20261226-151000-replace-device (see: zigporter history)'), 300],
 ];
 
+const DEMO_RECREATE = [
+  [`<span class="ps">$</span> <span class="cmd">zigporter recreate-entity-ids --area Kitchen</span>`, 0],
+  [null, 400],
+  [`  ${bd('11')} entity ID(s) to recreate, ${d('8 already right')}`, 300],
+  [null, 100],
+  [d('  Current                      New'), 100],
+  [`  light.plug            →    ${c('light.kitchen_plug')}`, 80],
+  [`  sensor.plug_power     →    ${c('sensor.kitchen_plug_power')}`, 80],
+  [`  sensor.hall_temp      →    ${c('sensor.kitchen_hall_sensor_temp')}`, 80],
+  [d('  … and 8 more (all of them with --json)'), 100],
+  [null, 100],
+  [`  ${y('–')}  sensor.old_energy → sensor.kitchen_energy  ${y('skipped: sensor.kitchen_energy is held by an entity that is not renamed')}`, 200],
+  [null, 100],
+  [d('  Type          Name                             Hits'), 100],
+  [`  ${d('automation')}    Heating schedule                     ${d('4')}`, 80],
+  [`  ${d('lovelace')}      Overview                             ${d('6')}`, 80],
+  [null, 80],
+  [d('  2 location(s) · 10 reference(s) to update'), 150],
+  [null, 200],
+  [qline('Apply these changes?', 'Yes'), 800],
+  [null, 200],
+  [`${ok('✓')} Recreated 11 entity ID(s)`, 300],
+  [d('Recorded as 20261226-163000-recreate-entity-ids (see: zigporter history)'), 300],
+];
+
 const DEMOS = [
   { key:'check',         label:'check',         desc:'Verify HA + Z2M connectivity',          script:DEMO_CHECK },
   { key:'fix',           label:'fix-device',    desc:'Clean up stale ZHA registry entries',    script:DEMO_FIX },
@@ -762,6 +787,7 @@ const DEMOS = [
   { key:'migrate',         label:'migrate',                       desc:'Interactive ZHA → Z2M wizard (1 device)',  script:DEMO_MIGRATE },
   { key:'migrate-reverse', label:'migrate --direction z2m-to-zha', desc:'Interactive Z2M → ZHA wizard (1 device)',  script:DEMO_MIGRATE_REVERSE },
   { key:'network-map',   label:'network-map',   desc:'Visualise Zigbee mesh topology and LQI',  script:DEMO_NETMAP },
+  { key:'recreate-ids', label:'recreate-entity-ids', desc:'Rename entities to the IDs HA generates today', script:DEMO_RECREATE },
   { key:'rename',        label:'rename-device', desc:'Rename device, cascade all references',  script:DEMO_RENAME },
   { key:'rename-entity', label:'rename-entity', desc:'Rename entity ID, cascade all references',script:DEMO_RENAME_ENTITY },
   { key:'replace-device', label:'replace-device', desc:'Move everything to a replacement device',  script:DEMO_REPLACE },

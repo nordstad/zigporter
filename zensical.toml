@@ -15,6 +15,7 @@ nav = [
     { "Migration wizard" = "guide/migration-wizard.md" },
     { "Rename commands" = "guide/rename.md" },
     { "Replace a device" = "guide/replace-device.md" },
+    { "Recreate entity IDs" = "guide/recreate-entity-ids.md" },
     { "History and undo" = "guide/undo.md" },
     { "Z2M authentication" = "guide/authentication.md" },
     { "Offline devices" = "guide/stale.md" },
