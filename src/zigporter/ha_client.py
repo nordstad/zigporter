@@ -393,6 +393,18 @@ class HAClient:
             }
         )
 
+    async def get_entity_entry(self, entity_id: str) -> dict[str, Any]:
+        """Fetch one entity registry entry. Unlike the list, it includes ``aliases``."""
+        return await self._ws_command(
+            {"type": "config/entity_registry/get", "entity_id": entity_id}
+        )
+
+    async def update_entity_settings(self, entity_id: str, fields: dict[str, Any]) -> None:
+        """Set user settings (``name``, ``icon``, ``aliases``, ``labels``, ``area_id``)."""
+        await self._ws_command(
+            {"type": "config/entity_registry/update", "entity_id": entity_id, **fields}
+        )
+
     async def rename_entity_id(self, current_entity_id: str, new_entity_id: str) -> None:
         """Rename an entity ID in the HA entity registry."""
         await self._ws_command(

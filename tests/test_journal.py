@@ -246,3 +246,28 @@ async def test_a_journal_built_on_a_recording_client_does_not_record_twice(recor
 
     assert len(inner.changeset.ops) == 1
     assert outer.changeset.ops == []
+
+
+async def test_entity_settings_record_only_the_changed_keys_with_their_old_values(ha, tmp_path):
+    ha.entity_settings["light.old"] = {"name": "Kitchen", "aliases": ["lamp"], "icon": "mdi:x"}
+    journal = _journal(ha, tmp_path)
+
+    await journal.update_entity_settings("light.old", {"name": "Hall", "aliases": []})
+
+    op = _saved(journal, tmp_path).ops[0]
+    assert op.kind == "entity_settings"
+    assert op.before == {"name": "Kitchen", "aliases": ["lamp"]}
+    assert op.after == {"name": "Hall", "aliases": []}
+    assert ha.entity_settings["light.old"]["icon"] == "mdi:x"
+
+
+async def test_device_labels_record_the_previous_labels(ha, tmp_path):
+    ha.devices["dev1"]["labels"] = ["a"]
+    journal = _journal(ha, tmp_path)
+
+    await journal.set_device_labels("dev1", ["a", "b"])
+    await journal.set_device_labels("dev2", ["b"])  # had no labels key at all
+
+    ops = _saved(journal, tmp_path).ops
+    assert (ops[0].before, ops[0].after) == (["a"], ["a", "b"])
+    assert ops[1].before == []

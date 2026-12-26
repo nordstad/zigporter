@@ -916,3 +916,17 @@ async def test_set_device_labels(client, mocker):
     assert sent["type"] == "config/device_registry/update"
     assert sent["device_id"] == "dev-abc"
     assert sent["labels"] == ["l1", "l2"]
+
+
+async def test_update_entity_settings_sends_only_the_given_fields(client, mocker):
+    mock_ws = _make_ws(mocker, None)
+    mocker.patch("websockets.connect", return_value=mock_ws)
+    await client.update_entity_settings("light.a", {"aliases": ["lamp"], "name": None})
+    sent = json.loads(mock_ws.send.call_args.args[0])
+    assert sent == {
+        "id": 1,
+        "type": "config/entity_registry/update",
+        "entity_id": "light.a",
+        "aliases": ["lamp"],
+        "name": None,
+    }
