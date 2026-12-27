@@ -778,7 +778,8 @@ const DEMO_AUDIT = [
   [`  ${c('automation, script, scene')}  ${d('Open the item, then Edit in YAML.')}`, 40],
   [`  ${c('dashboard')}                  ${d('Edit, the three dots, Raw configuration editor.')}`, 40],
   [null, 80],
-  [d('  `zigporter audit --fix` applies the suggested replacements you accept.'), 40],
+  [d('  `zigporter audit --fix` lets you accept a suggestion or pick a similar name for each'), 40],
+  [d('  missing reference; nothing is changed without your answer.'), 40],
   [null, 150],
   [`  ${bd('Checked')}  ${d('410 reference(s) · ')}${bd('3')}${d(' broken · 2 warning(s)')}`, 150],
   [d('  33 automation(s)'), 60],
@@ -794,12 +795,16 @@ const DEMO_AUDIT_FIX = [
   [d('  …'), 100],
   [null, 200],
   [qline('Replace device_tracker.ibork15_2 with device_tracker.ibork15 in 1 item(s)?', 'Yes'), 800],
+  [qline('Replace switch.lego (2 item(s)) with:', 'switch.lego_car_lights'), 800],
   [null, 200],
   [`  ${d('dashboard   ')} Home  ${d('(1)')}`, 150],
   [qline('Apply these changes?', 'Yes'), 800],
   [null, 200],
-  [`${ok('✓')} Fixed 1 reference(s)`, 300],
+  [`${ok('✓')} Fixed 2 reference(s)`, 300],
   [d('Recorded as 20261226-170000-audit (see: zigporter history)'), 300],
+  [null, 150],
+  [`  ${bd('2')} finding(s) left that --fix did not change: 1 orphaned, 1 disabled.`, 150],
+  [d('  Edit those by hand (see the hints above), or run `zigporter audit`.'), 150],
 ];
 
 const DEMOS = [

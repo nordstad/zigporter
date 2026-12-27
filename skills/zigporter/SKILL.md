@@ -71,8 +71,10 @@ script, scene, dashboard, helper), `name`, `path` inside the config, `reference`
 - A `suggestion` exists only when exactly one existing entity could have replaced a missing
   one. Offer it, never apply it silently. `similar` lists other entities with a similar name:
   hints for the user to check, never to apply without asking.
-- `zigporter audit --fix` asks a question per suggestion and needs a terminal. For an agent,
-  the equivalent is `rename-entity` or `replace-device`, or asking the user to run `--fix`.
+- `zigporter audit --fix` needs a terminal. For each missing entity it asks: yes or no for a
+  single suggestion, or a choice between the suggestion, the similar names and "Skip". It
+  changes nothing without an answer and ends with a recap of what it could not change. For an
+  agent, the equivalent is `rename-entity` or `replace-device`, or asking the user to run `--fix`.
 - IDs quoted inside Jinja templates (`in_template`) are reported but never patched: tell the
   user to edit those by hand.
 

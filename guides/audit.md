@@ -82,9 +82,13 @@ re-pair, the same object with an area prefix, or the entity that took its place 
 replace-device. The suggestions reuse the matching rules of `entity_matching.py`, and a
 suggestion is made only when **exactly one** candidate exists: nothing is guessed.
 
-`audit --fix` (a later PR) walks the suggestions interactively, and applies the accepted ones
-with the mapping-based rewrite from `recreate-entity-ids` (every config written once, through the
-journal, so `zigporter undo` reverses it). Without a terminal it does nothing.
+`audit --fix` walks the missing references interactively. A reference with one suggestion is a
+yes/no question. A reference with similar names is a choice between the suggestion (listed first,
+marked "suggested"), the similar names and "Skip" as the last option; nothing is replaced unless
+you pick it. The accepted ones are applied with the mapping-based rewrite from
+`recreate-entity-ids` (every config written once, through the journal, so `zigporter undo`
+reverses it). It ends with a recap of the findings it did not change (template IDs, warnings,
+references you skipped). Without a terminal it does nothing.
 
 ## What it will not do
 

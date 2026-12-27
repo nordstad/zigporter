@@ -3,6 +3,7 @@
 import asyncio
 import json
 import sys
+from collections import Counter
 
 import questionary
 import typer
@@ -105,10 +106,11 @@ def _print_hints(result: AuditResult) -> None:
         console.print(_hint_table([(f"[cyan]{k}[/cyan]", f"[dim]{t}[/dim]") for k, t in edit]))
 
     notes = []
-    if result.suggestions:
-        notes.append("`zigporter audit --fix` applies the suggested replacements you accept.")
-    if any(f.similar for f in result.findings):
-        notes.append('"similar" names are hints to check; --fix never applies them.')
+    if result.suggestions or any(f.similar for f in result.findings):
+        notes.append(
+            "`zigporter audit --fix` lets you accept a suggestion or pick a similar name "
+            "for each missing reference; nothing is changed without your answer."
+        )
     if notes:
         console.print()
         for note in notes:
@@ -162,18 +164,65 @@ async def _ask(message: str) -> bool:
     )
 
 
-async def fix_references(ha: HAClient, snapshot: HASnapshot, suggestions: dict[str, str]) -> bool:
-    """Walk the suggestions, then apply the accepted ones in one journaled rewrite."""
-    candidates = build_reference_fix_plan(snapshot, suggestions)
+async def _choose(message: str, choices: list[str]) -> str | None:
+    """Pick one of ``choices``; None means skip."""
+    skip = "Skip (leave it as it is)"
+    answer = await questionary.select(
+        message, choices=[*choices, skip], style=QUESTIONARY_STYLE
+    ).unsafe_ask_async()
+    return None if answer == skip else str(answer)
+
+
+def _options(result: AuditResult) -> dict[str, list[str]]:
+    """For each missing entity ID, the replacements to offer: the suggestion, then similar names."""
+    options: dict[str, list[str]] = {}
+    for f in result.findings:
+        if f.broken and f.ref_kind == "entity_id" and f.value not in options:
+            found = ([f.suggestion] if f.suggestion else []) + list(f.similar)
+            if found:
+                options[f.value] = found
+    return options
+
+
+def _print_recap(result: AuditResult, fixed: set[str]) -> None:
+    """Say what ``--fix`` cannot change, so the report does not look unchanged."""
+    left = [f for f in result.findings if f.in_template or f.value not in fixed]
+    if not left:
+        console.print("\n  Nothing left to fix.")
+        return
+    counts = Counter(f.status for f in left)
+    parts = ", ".join(f"{n} {status}" for status, n in counts.items())
+    console.print(
+        f"\n  [bold]{len(left)}[/bold] finding(s) left that --fix did not change: {parts}."
+        "\n  [dim]Edit those by hand (see the hints above), or run `zigporter audit`.[/dim]"
+    )
+
+
+async def fix_references(ha: HAClient, snapshot: HASnapshot, result: AuditResult) -> bool:
+    """Walk the missing references, then apply the accepted ones in one journaled rewrite.
+
+    A reference with a single suggestion is a yes/no question; one with similar names is a
+    choice between them and "skip". Nothing is replaced unless you say so.
+    """
+    options = _options(result)
+    candidates = build_reference_fix_plan(snapshot, {old: new[0] for old, new in options.items()})
     accepted: dict[str, str] = {}
-    for old, new in suggestions.items():
+    for old, found in options.items():
         places = sum(1 for r in candidates.rewrites if old in r.mapping)
         if not places:
             console.print(f"  [dim]{old}: only quoted in text, not offered (fix it by hand)[/dim]")
-        elif await _ask(f"Replace {old} with {new} in {places} item(s)?"):
-            accepted[old] = new
+        elif len(found) == 1:
+            if await _ask(f"Replace {old} with {found[0]} in {places} item(s)?"):
+                accepted[old] = found[0]
+        else:
+            labelled = [f"{found[0]} (suggested)" if result.suggestions.get(old) else found[0]]
+            labelled += found[1:]
+            picked = await _choose(f"Replace {old} ({places} item(s)) with:", labelled)
+            if picked:
+                accepted[old] = picked.removesuffix(" (suggested)")
     if not accepted:
         console.print("\n  Nothing to fix.")
+        _print_recap(result, set())
         return True
 
     plan = build_reference_fix_plan(snapshot, accepted)
@@ -191,6 +240,7 @@ async def fix_references(ha: HAClient, snapshot: HASnapshot, suggestions: dict[s
         console.print(f"  [yellow]⚠ {warning}[/yellow]")
     console.print(f"\n[green]✓[/green] Fixed {len(accepted)} reference(s)")
     console.print(f"[dim]Recorded as {journal.changeset.id} (see: zigporter history)[/dim]")
+    _print_recap(result, set(accepted))
     return True
 
 
@@ -223,7 +273,7 @@ async def run_audit(
         display_result(result)
 
     if fix:
-        return 0 if await fix_references(ha, snapshot, result.suggestions) else 1
+        return 0 if await fix_references(ha, snapshot, result) else 1
 
     failing = result.findings if include_warnings else result.broken
     return EXIT_BROKEN if fail_on_broken and failing else 0
