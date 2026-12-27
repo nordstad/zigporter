@@ -60,6 +60,25 @@ When **exactly one** existing entity could have replaced a missing one, it is su
 Disabled and orphaned entities are never suggested. With two candidates there is no suggestion:
 nothing is guessed.
 
+When a missing entity has no suggestion, or other entities have a similar name, they are listed
+as `similar:` (up to three, best match first): entities of the same domain that share the words
+of the missing ID, such as `switch.lego` and `switch.lego_car_lights`. These are hints for you to
+check. `--fix` never applies them; edit the reference by hand.
+
+## Fixing by hand
+
+The output ends with what each status means and how to fix it:
+
+- `missing`: nothing with that ID exists. Point the reference at the entity that replaced it, or
+  remove it.
+- `orphaned`: the integration that created the entity is gone. Re-add it, or remove the reference.
+- `disabled`: enable the entity under Settings > Devices & services > Entities, or remove the
+  reference.
+
+Automations, scripts and scenes: open the item and use **Edit in YAML**. Dashboards: **Edit**, the
+three dots, **Raw configuration editor**. The path in each finding (for example
+`views[4].sections[0].cards[2].custom_humidity`) says where in the config to look.
+
 ```bash
 zigporter audit --fix
 ```
@@ -78,6 +97,6 @@ zigporter audit --fail-on-broken --include-warnings
 ```
 
 The JSON has `references_checked`, `broken`, `warnings`, `coverage` and `findings`; each finding
-has `status`, `type`, `name`, `id`, `path`, `reference_kind`, `reference`, `in_template` and
-`suggestion`. Exit code 1 means the command failed to run; 2 means `--fail-on-broken` found
+has `status`, `type`, `name`, `id`, `path`, `reference_kind`, `reference`, `in_template`,
+`suggestion` and `similar`. Exit code 1 means the command failed to run; 2 means `--fail-on-broken` found
 something. `--include-warnings` adds disabled and orphaned references to what fails.

@@ -63,15 +63,18 @@ zigporter audit --json
 Fields: `references_checked`, `broken`, `warnings`, `coverage` and `findings`. A finding has
 `status` (`missing` is broken; `disabled` and `orphaned` are warnings), `type` (automation,
 script, scene, dashboard, helper), `name`, `path` inside the config, `reference`,
-`in_template` and `suggestion`.
+`in_template`, `suggestion` and `similar`.
 
 - Summarise the findings by item, not as a raw list. Mention `coverage`: YAML-defined
   automations and YAML-mode dashboards cannot be read through HA's API and were **not**
   audited, so a clean result covers only what was read.
 - A `suggestion` exists only when exactly one existing entity could have replaced a missing
-  one. Offer it, never apply it silently.
-- `zigporter audit --fix` asks a question per suggestion and needs a terminal. For an agent,
-  the equivalent is `rename-entity` or `replace-device`, or asking the user to run `--fix`.
+  one. Offer it, never apply it silently. `similar` lists other entities with a similar name:
+  hints for the user to check, never to apply without asking.
+- `zigporter audit --fix` needs a terminal. For each missing entity it asks: yes or no for a
+  single suggestion, or a choice between the suggestion, the similar names and "Skip". It
+  changes nothing without an answer and ends with a recap of what it could not change. For an
+  agent, the equivalent is `rename-entity` or `replace-device`, or asking the user to run `--fix`.
 - IDs quoted inside Jinja templates (`in_template`) are reported but never patched: tell the
   user to edit those by hand.
 
