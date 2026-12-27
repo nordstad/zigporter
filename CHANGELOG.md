@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-27
+
 ### Changed
 
 - `zigporter audit` now lists entities with a similar name for a missing reference (`similar:`, and `similar` in `--json`), says what `missing`, `orphaned` and `disabled` mean and how to fix each, and where to edit by hand. `--fix` now offers a choice between the suggestion, the similar names and "Skip" for each missing reference, and ends with a recap of what it could not change (#227)
@@ -704,7 +706,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump codecov/codecov-action from 4 to 5 (#3)
 - Bump actions/github-script from 7 to 8 (#2)
 
-[Unreleased]: https://github.com/nordstad/zigporter/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/nordstad/zigporter/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/nordstad/zigporter/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/nordstad/zigporter/compare/v1.6.0...v2.0.0
 [1.6.0]: https://github.com/nordstad/zigporter/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/nordstad/zigporter/compare/v1.4.2...v1.5.0
