@@ -42,6 +42,7 @@ class Finding:
     status: str  # MISSING, DISABLED or ORPHANED
     in_template: bool = False
     suggestion: str | None = None  # the one entity that probably replaced a missing one
+    similar: tuple[str, ...] = ()  # other entities with a similar name; hints, never applied
 
     @property
     def broken(self) -> bool:
@@ -147,6 +148,40 @@ def suggest_replacements(missing: Collection[str], existing: Collection[str]) ->
     return found
 
 
+def _words(entity_id: str) -> set[str]:
+    return {w for w in entity_id.partition(".")[2].split("_") if w and not w.isdigit()}
+
+
+def similar_entities(
+    missing: Collection[str], existing: Collection[str], limit: int = 3
+) -> dict[str, list[str]]:
+    """Existing entities of the same domain whose name shares its words with a missing one.
+
+    A candidate has all the words of the missing ID (``switch.lego`` and
+    ``switch.lego_car_lights``), or the other way round, or at least half of them in common.
+    These are hints for a person to check: ``--fix`` never applies them.
+    """
+    by_domain: dict[str, list[str]] = {}
+    for entity_id in existing:
+        by_domain.setdefault(entity_id.partition(".")[0], []).append(entity_id)
+
+    found: dict[str, list[str]] = {}
+    for gone in missing:
+        gone_words = _words(gone)
+        scored = []
+        for candidate in by_domain.get(gone.partition(".")[0], []):
+            words = _words(candidate)
+            common = gone_words & words
+            if not common:
+                continue
+            score = len(common) / len(gone_words | words)
+            if gone_words <= words or words <= gone_words or score >= 0.5:
+                scored.append((-score, candidate))
+        if scored:
+            found[gone] = [c for _, c in sorted(scored)[:limit]]
+    return found
+
+
 def audit_references(
     snapshot: HASnapshot,
     states: list[dict[str, Any]],
@@ -203,7 +238,17 @@ def audit_references(
     suggestions = suggest_replacements(
         {f.value for f in raw if f.broken and f.ref_kind != DEVICE_ID}, alive
     )
-    findings = [replace(f, suggestion=suggestions.get(f.value)) for f in raw]
+    similar = similar_entities(
+        {f.value for f in raw if f.broken and f.ref_kind != DEVICE_ID}, alive
+    )
+    findings = [
+        replace(
+            f,
+            suggestion=suggestions.get(f.value),
+            similar=tuple(s for s in similar.get(f.value, []) if s != suggestions.get(f.value)),
+        )
+        for f in raw
+    ]
 
     coverage = Coverage(
         audited=Counter(i.kind for i in items),

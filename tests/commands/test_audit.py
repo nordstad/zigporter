@@ -161,3 +161,37 @@ async def test_a_reference_only_quoted_in_text_is_not_offered(ha, terminal):
     await _run(fix=True)
 
     terminal.assert_not_called()
+
+
+async def test_json_lists_similar_names(ha, capsys):
+    ha.entities.append("light.gone_extra")
+    await _run(json_output=True)
+
+    finding = json.loads(capsys.readouterr().out)["findings"][0]
+    assert finding["suggestion"] == "light.gone_2"
+    assert finding["similar"] == ["light.gone_extra"]
+
+
+async def test_the_output_explains_each_status_and_how_to_edit(ha, capsys):
+    ha.configs[("automation", "a1")]["actions"][0]["target"]["entity_id"] = [
+        "light.gone",
+        "light.off",
+        "light.restored",
+    ]
+
+    await _run()
+
+    out = " ".join(capsys.readouterr().out.split())
+    assert "missing: nothing with this ID exists" in out
+    assert "orphaned: the integration that created it is gone" in out
+    assert "disabled: the entity exists but is disabled" in out
+    assert "Edit in YAML" in out
+    assert "audit --fix" in out
+
+
+async def test_a_clean_result_prints_no_hints(ha, capsys):
+    ha.configs[("automation", "a1")]["actions"][0]["target"]["entity_id"] = ["light.ok"]
+
+    await _run()
+
+    assert "Edit by hand" not in capsys.readouterr().out

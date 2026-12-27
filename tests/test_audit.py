@@ -254,3 +254,79 @@ def test_two_suffixed_references_to_one_base_are_not_guessed():
     )
 
     assert audit(snap).suggestions == {}
+
+
+def test_an_entity_whose_name_contains_the_missing_one_is_listed_as_similar():
+    snap = snapshot(
+        entity_registry=[
+            {"entity_id": "switch.lego_car_lights"},
+            {"entity_id": "light.lego_car_lights"},
+            {"entity_id": "switch.kitchen"},
+        ],
+        automations=[automation(entity_id="switch.lego")],
+    )
+
+    (finding,) = audit(snap).findings
+
+    assert finding.similar == ("switch.lego_car_lights",)
+    assert finding.suggestion is None
+
+
+def test_similar_works_the_other_way_round_and_ignores_numbers():
+    snap = snapshot(
+        entity_registry=[{"entity_id": "sensor.a"}],
+        automations=[automation(entity_id="sensor.a_b_3")],
+    )
+
+    assert audit(snap).findings[0].similar == ("sensor.a",)
+
+
+def test_the_suggestion_is_not_repeated_as_similar():
+    snap = snapshot(
+        entity_registry=[
+            {"entity_id": "device_tracker.phone"},
+            {"entity_id": "device_tracker.phone_work"},
+        ],
+        automations=[automation(entity_id="device_tracker.phone_2")],
+    )
+
+    (finding,) = audit(snap).findings
+
+    assert finding.suggestion == "device_tracker.phone"
+    assert finding.similar == ("device_tracker.phone_work",)
+
+
+def test_at_most_three_similar_names_best_match_first():
+    snap = snapshot(
+        entity_registry=[{"entity_id": f"light.lamp_{w}"} for w in ("a", "b", "c", "d", "e")]
+        + [{"entity_id": "light.lamp_a_b"}],
+        automations=[automation(entity_id="light.lamp_a_b_c")],
+    )
+
+    similar = audit(snap).findings[0].similar
+
+    assert len(similar) == 3
+    assert similar[0] == "light.lamp_a_b"
+
+
+def test_unrelated_names_and_other_domains_are_not_similar():
+    snap = snapshot(
+        entity_registry=[{"entity_id": "sensor.garage_door"}, {"entity_id": "light.kitchen"}],
+        automations=[automation(entity_id="sensor.kitchen")],
+    )
+
+    assert audit(snap).findings[0].similar == ()
+
+
+def test_only_missing_references_get_similar_names():
+    snap = snapshot(
+        entity_registry=[
+            {"entity_id": "light.a", "disabled_by": "user"},
+            {"entity_id": "light.a_b"},
+        ],
+        automations=[automation(entity_id="light.a")],
+    )
+
+    (finding,) = audit(snap).findings
+
+    assert (finding.status, finding.similar) == (DISABLED, ())

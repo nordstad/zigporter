@@ -9,7 +9,7 @@ import typer
 from rich.console import Console
 from rich.markup import escape
 
-from zigporter.audit import AuditResult, audit_references
+from zigporter.audit import DISABLED, MISSING, ORPHANED, AuditResult, audit_references
 from zigporter.ha_client import HAClient
 from zigporter.journal import Journal
 from zigporter.recreate_plan import build_reference_fix_plan, execute_recreate
@@ -42,10 +42,44 @@ def result_to_dict(result: AuditResult) -> dict:
                 "reference": f.value,
                 "in_template": f.in_template,
                 "suggestion": f.suggestion,
+                "similar": list(f.similar),
             }
             for f in result.findings
         ],
     }
+
+
+HINTS = {
+    MISSING: "missing: nothing with this ID exists. Point the reference at the entity that "
+    "replaced it, or remove it.",
+    ORPHANED: "orphaned: the integration that created it is gone (only a restored state is "
+    "left). Re-add the integration, or remove the reference.",
+    DISABLED: "disabled: the entity exists but is disabled. Enable it under Settings > "
+    "Devices & services > Entities, or remove the reference.",
+}
+
+
+def _print_hints(result: AuditResult) -> None:
+    """Say what each status means and how to fix it, for the statuses that occur."""
+    present = {f.status for f in result.findings}
+    if not present:
+        return
+    console.print()
+    for status in (MISSING, ORPHANED, DISABLED):
+        if status in present:
+            console.print(f"  [dim]{HINTS[status]}[/dim]")
+    kinds = {f.item_kind for f in result.findings}
+    where = []
+    if kinds & {"automation", "script", "scene"}:
+        where.append("automations, scripts and scenes: open the item, Edit in YAML")
+    if "dashboard" in kinds:
+        where.append("dashboards: Edit, then the three dots, Raw configuration editor")
+    if where:
+        console.print(f"  [dim]Edit by hand ({'; '.join(where)}).[/dim]")
+    if result.suggestions:
+        console.print("  [dim]`audit --fix` applies the suggested replacements you accept.[/dim]")
+    if any(f.similar for f in result.findings):
+        console.print('  [dim]"similar" names are hints to check, never applied by --fix.[/dim]')
 
 
 def display_result(result: AuditResult) -> None:
@@ -58,6 +92,9 @@ def display_result(result: AuditResult) -> None:
         hint = f"  [dim]→ suggested:[/dim] [green]{f.suggestion}[/green]" if f.suggestion else ""
         console.print(f"  [{colour}]{f.status:9}[/{colour}] [cyan]{f.value}[/cyan]{hint}")
         console.print(f"  [dim]{'':9} {label}  {escape(f.item_name)}  ·  {where}[/dim]")
+        if f.similar:
+            console.print(f"  [dim]{'':9} similar: {', '.join(f.similar)}[/dim]")
+    _print_hints(result)
     console.print(
         f"\n  [dim]{result.references_checked} reference(s) checked · "
         f"[/dim][bold]{len(result.broken)}[/bold][dim] broken · "

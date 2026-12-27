@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `zigporter audit` now lists entities with a similar name for a missing reference (`similar:`, and `similar` in `--json`), says what `missing`, `orphaned` and `disabled` mean and how to fix each, and where to edit by hand. The similar names are hints; `--fix` still applies only the single suggested replacement you accept (#227)
+
 ## [2.0.0] - 2026-12-26
 
 ### Added
