@@ -8,6 +8,7 @@ import questionary
 import typer
 from rich.console import Console
 from rich.markup import escape
+from rich.table import Table
 
 from zigporter.audit import DISABLED, MISSING, ORPHANED, AuditResult, audit_references
 from zigporter.ha_client import HAClient
@@ -49,14 +50,31 @@ def result_to_dict(result: AuditResult) -> dict:
     }
 
 
+COLOURS = {MISSING: "red", ORPHANED: "yellow", DISABLED: "yellow"}
 HINTS = {
-    MISSING: "missing: nothing with this ID exists. Point the reference at the entity that "
-    "replaced it, or remove it.",
-    ORPHANED: "orphaned: the integration that created it is gone (only a restored state is "
-    "left). Re-add the integration, or remove the reference.",
-    DISABLED: "disabled: the entity exists but is disabled. Enable it under Settings > "
-    "Devices & services > Entities, or remove the reference.",
+    MISSING: (
+        "Nothing with this ID exists. Point the reference at the entity that replaced it, "
+        "or remove it."
+    ),
+    ORPHANED: (
+        "The integration that created it is gone (only a restored state is left). "
+        "Re-add the integration, or remove the reference."
+    ),
+    DISABLED: (
+        "The entity is disabled. Enable it under Settings > Devices & services > Entities, "
+        "or remove the reference."
+    ),
 }
+
+
+def _hint_table(rows: list[tuple[str, str]]) -> Table:
+    table = Table.grid(padding=(0, 2))
+    table.add_column()  # indent
+    table.add_column(no_wrap=True)
+    table.add_column(ratio=1)
+    for label, text in rows:
+        table.add_row("", label, text)
+    return table
 
 
 def _print_hints(result: AuditResult) -> None:
@@ -64,49 +82,76 @@ def _print_hints(result: AuditResult) -> None:
     present = {f.status for f in result.findings}
     if not present:
         return
-    console.print()
-    for status in (MISSING, ORPHANED, DISABLED):
-        if status in present:
-            console.print(f"  [dim]{HINTS[status]}[/dim]")
+
+    console.print("\n  [bold]What the statuses mean[/bold]")
+    console.print(
+        _hint_table(
+            [
+                (f"[{COLOURS[status]}]{status}[/{COLOURS[status]}]", f"[dim]{text}[/dim]")
+                for status, text in HINTS.items()
+                if status in present
+            ]
+        )
+    )
+
     kinds = {f.item_kind for f in result.findings}
-    where = []
+    edit = []
     if kinds & {"automation", "script", "scene"}:
-        where.append("automations, scripts and scenes: open the item, Edit in YAML")
+        edit.append(("automation, script, scene", "Open the item, then Edit in YAML."))
     if "dashboard" in kinds:
-        where.append("dashboards: Edit, then the three dots, Raw configuration editor")
-    if where:
-        console.print(f"  [dim]Edit by hand ({'; '.join(where)}).[/dim]")
+        edit.append(("dashboard", "Edit, the three dots, Raw configuration editor."))
+    if edit:
+        console.print("\n  [bold]Edit by hand[/bold]")
+        console.print(_hint_table([(f"[cyan]{k}[/cyan]", f"[dim]{t}[/dim]") for k, t in edit]))
+
+    notes = []
     if result.suggestions:
-        console.print("  [dim]`audit --fix` applies the suggested replacements you accept.[/dim]")
+        notes.append("`zigporter audit --fix` applies the suggested replacements you accept.")
     if any(f.similar for f in result.findings):
-        console.print('  [dim]"similar" names are hints to check, never applied by --fix.[/dim]')
+        notes.append('"similar" names are hints to check; --fix never applies them.')
+    if notes:
+        console.print()
+        for note in notes:
+            console.print(f"  [dim]{note}[/dim]")
 
 
 def display_result(result: AuditResult) -> None:
     if result.findings:
         console.print()
-    for f in result.findings:
-        colour = "red" if f.broken else "yellow"
-        label = CONTEXT_LABEL.get(f.item_kind, f.item_kind)
-        where = escape(f.path) + (" (template)" if f.in_template else "")
-        hint = f"  [dim]→ suggested:[/dim] [green]{f.suggestion}[/green]" if f.suggestion else ""
-        console.print(f"  [{colour}]{f.status:9}[/{colour}] [cyan]{f.value}[/cyan]{hint}")
-        console.print(f"  [dim]{'':9} {label}  {escape(f.item_name)}  ·  {where}[/dim]")
-        if f.similar:
-            console.print(f"  [dim]{'':9} similar: {', '.join(f.similar)}[/dim]")
+        grid = Table.grid(padding=(0, 2))
+        grid.add_column()  # indent
+        grid.add_column(no_wrap=True)
+        grid.add_column(ratio=1, overflow="fold")
+        for i, f in enumerate(result.findings):
+            if i:
+                grid.add_row("", "", "")
+            colour = "red" if f.broken else "yellow"
+            label = CONTEXT_LABEL.get(f.item_kind, f.item_kind)
+            where = escape(f.path) + (" (template)" if f.in_template else "")
+            hint = (
+                f"  [dim]→ suggested:[/dim] [green]{f.suggestion}[/green]" if f.suggestion else ""
+            )
+            lines = [
+                f"[cyan]{f.value}[/cyan]{hint}",
+                f"[dim]{label}  {escape(f.item_name)}  ·  {where}[/dim]",
+            ]
+            if f.similar:
+                lines.append(f"[dim]similar: {', '.join(f.similar)}[/dim]")
+            grid.add_row("", f"[{colour}]{f.status}[/{colour}]", "\n".join(lines))
+        console.print(grid)
     _print_hints(result)
     console.print(
-        f"\n  [dim]{result.references_checked} reference(s) checked · "
+        f"\n  [bold]Checked[/bold]  [dim]{result.references_checked} reference(s) · "
         f"[/dim][bold]{len(result.broken)}[/bold][dim] broken · "
         f"{len(result.warnings)} warning(s)[/dim]"
     )
     for line in result.coverage.lines():
-        console.print(f"  [dim]{line}[/dim]")
+        console.print(f"    [dim]{line}[/dim]")
     for kind, ids in result.coverage.not_audited.items():
         if ids:
-            console.print(f"  [dim]not audited ({kind}): {', '.join(ids)}[/dim]")
+            console.print(f"    [dim]not audited ({kind}): {', '.join(ids)}[/dim]")
     for name in result.coverage.yaml_dashboards:
-        console.print(f"  [dim]not audited (dashboard): {name} (YAML mode)[/dim]")
+        console.print(f"    [dim]not audited (dashboard): {name} (YAML mode)[/dim]")
 
 
 async def _ask(message: str) -> bool:

@@ -182,9 +182,9 @@ async def test_the_output_explains_each_status_and_how_to_edit(ha, capsys):
     await _run()
 
     out = " ".join(capsys.readouterr().out.split())
-    assert "missing: nothing with this ID exists" in out
-    assert "orphaned: the integration that created it is gone" in out
-    assert "disabled: the entity exists but is disabled" in out
+    assert "missing Nothing with this ID exists" in out
+    assert "orphaned The integration that created it is gone" in out
+    assert "disabled The entity is disabled" in out
     assert "Edit in YAML" in out
     assert "audit --fix" in out
 
